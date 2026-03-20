@@ -1,0 +1,54 @@
+{
+    "target_address": "YOUR_TARGET_ADDRESS_HERE",
+    "backups": [
+        "BACKUP_HEX_STRING_1",
+        "BACKUP_HEX_STRING_2"
+    ],
+    "backup_files": ["backup1.pdf", "backup2.pdf"],
+    "derivation_standards": ["BIP49"],
+    "accounts": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    "address_gap_limit": 20,
+
+    "compute_mode": "auto",
+    "gpu_device_id": 0,
+    "gpu_batch_size": 512,
+    "num_workers": 4,
+
+    "candidate_dir": "candidates",
+    "state_dir": "state",
+
+    "tiers": [
+        {"name": "tier1", "file": "tier1_base.txt"},
+        {"name": "tier2", "file": "tier2_mutations.txt"},
+        {"name": "tier3", "file": "tier3_expanded.txt"}
+    ],
+
+    "password_length_min": 5,
+    "password_length_max": 17,
+    "password_base_words": ["MyPassword"],
+    "password_known_patterns": "Starts with a known word, followed by numbers and/or symbols",
+
+    "server": {
+        "host": "0.0.0.0",
+        "port": 3010
+    },
+
+    "notifications": {
+        "telegram": {
+            "enabled": false,
+            "bot_token": "YOUR_BOT_TOKEN",
+            "chat_id": "YOUR_CHAT_ID"
+        },
+        "webhook": {
+            "enabled": false,
+            "url": ""
+        }
+    },
+
+    "llm": {
+        "endpoint": "http://localhost:8081/v1/chat/completions",
+        "model": "qwen",
+        "temperature": 0.85,
+        "max_tokens": 2000
+    }
+}

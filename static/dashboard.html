@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BitBox01 Recovery V4 — GPU Accelerated</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            background-color: #0d0d0d;
+            color: #00ff00;
+            font-size: 12px;
+            line-height: 1.4;
+            overflow-x: hidden;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 10px;
+        }
+
+        /* Top Bar */
+        .topbar {
+            background-color: #1a1a1a;
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            padding: 12px;
+            margin-bottom: 15px;
+            display: grid;
+            grid-template-columns: auto auto auto auto auto auto 1fr;
+            gap: 30px;
+            align-items: center;
+            font-size: 11px;
+        }
+
+        .topbar-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .topbar-label {
+            color: #888;
+            font-weight: bold;
+            min-width: 60px;
+        }
+
+        .topbar-value {
+            color: #00ff00;
+            font-weight: bold;
+        }
+
+        .mode-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 2px;
+            font-weight: bold;
+            font-size: 10px;
+        }
+
+        .mode-badge.gpu {
+            background-color: #00cc00;
+            color: #000;
+        }
+
+        .mode-badge.cpu {
+            background-color: #444;
+            color: #888;
+        }
+
+        .indicator-light {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-left: 5px;
+        }
+
+        .indicator-light.active {
+            background-color: #00ff00;
+            box-shadow: 0 0 5px #00ff00;
+        }
+
+        .indicator-light.inactive {
+            background-color: #333;
+        }
+
+        .spacer {
+            flex: 1;
+        }
+
+        /* Status Badge */
+        .status-badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 2px;
+            font-weight: bold;
+            font-size: 10px;
+        }
+
+        .status-badge.running {
+            background-color: #00cc00;
+            color: #000;
+        }
+
+        .status-badge.paused {
+            background-color: #ff9900;
+            color: #000;
+        }
+
+        .status-badge.stopped {
+            background-color: #cc0000;
+            color: #fff;
+        }
+
+        /* Control Panel */
+        .control-panel {
+            background-color: #1a1a1a;
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            padding: 12px;
+            margin-bottom: 15px;
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 8px 16px;
+            background-color: #003300;
+            border: 1px solid #00ff00;
+            color: #00ff00;
+            cursor: pointer;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 11px;
+            font-weight: bold;
+            border-radius: 2px;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            background-color: #00ff00;
+            color: #000;
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        button:disabled {
+            background-color: #1a1a1a;
+            color: #555;
+            border-color: #555;
+            cursor: not-allowed;
+        }
+
+        /* Main Layout */
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr 350px;
+            gap: 15px;
+            margin-bottom: 15px;
+        }
+
+        /* Feed Section */
+        .feed-section {
+            background-color: #1a1a1a;
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .feed-header {
+            background-color: #0d0d0d;
+            padding: 8px 12px;
+            border-bottom: 1px solid #00ff00;
+            font-weight: bold;
+            color: #00ff00;
+            font-size: 11px;
+            display: grid;
+            grid-template-columns: 80px 1fr 40px 35px 1fr 50px;
+            gap: 0;
+        }
+
+        .feed-table {
+            flex: 1;
+            overflow-y: auto;
+            max-height: 450px;
+            font-size: 11px;
+        }
+
+        .feed-row {
+            display: grid;
+            grid-template-columns: 80px 1fr 40px 35px 1fr 50px;
+            gap: 0;
+            padding: 6px 12px;
+            border-bottom: 1px solid #2a2a2a;
+            align-items: center;
+            word-break: break-all;
+            white-space: pre-wrap;
+        }
+
+        .feed-row:hover {
+            background-color: #252525;
+        }
+
+        .feed-row.success {
+            background-color: #1a3a1a;
+            border-bottom: 1px solid #00ff00;
+        }
+
+        .feed-row.error {
+            background-color: #3a1a1a;
+            border-bottom: 1px solid #ff4444;
+            color: #ff6666;
+        }
+
+        .feed-cell {
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+        }
+
+        .feed-cell.time {
+            color: #888;
+            min-width: 80px;
+            flex-shrink: 0;
+        }
+
+        .feed-cell.password {
+            font-weight: bold;
+            color: #00ff00;
+        }
+
+        .feed-cell.account {
+            color: #ffcc00;
+            text-align: right;
+        }
+
+        .feed-cell.gap {
+            color: #ff9900;
+            text-align: right;
+        }
+
+        .feed-cell.address {
+            color: #00ffff;
+            font-size: 10px;
+        }
+
+        .feed-cell.status {
+            color: #888;
+            text-align: center;
+            font-size: 10px;
+        }
+
+        .feed-row.clickable {
+            cursor: pointer;
+        }
+
+        .feed-row.clickable:hover {
+            background-color: #1a2a1a;
+        }
+
+        .feed-detail {
+            display: none;
+            background-color: #111;
+            border-bottom: 1px solid #2a2a2a;
+            padding: 8px 12px 8px 92px;
+            font-size: 10px;
+        }
+
+        .feed-detail.expanded {
+            display: block;
+        }
+
+        .detail-account {
+            margin-bottom: 6px;
+            padding: 4px 0;
+            border-bottom: 1px solid #1a1a1a;
+        }
+
+        .detail-account-header {
+            color: #ffcc00;
+            font-weight: bold;
+            margin-bottom: 3px;
+        }
+
+        .detail-address {
+            color: #555;
+            padding-left: 12px;
+            line-height: 1.6;
+        }
+
+        .detail-address.match {
+            color: #00ff00;
+            font-weight: bold;
+        }
+
+        /* Scrollbar styling */
+        .feed-table::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .feed-table::-webkit-scrollbar-track {
+            background: #0d0d0d;
+        }
+
+        .feed-table::-webkit-scrollbar-thumb {
+            background: #00ff00;
+            border-radius: 4px;
+        }
+
+        .feed-table::-webkit-scrollbar-thumb:hover {
+            background: #00cc00;
+        }
+
+        /* Right Sidebar */
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        /* Chart Section */
+        .chart-section {
+            background-color: #1a1a1a;
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            padding: 12px;
+        }
+
+        .chart-title {
+            color: #00ff00;
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-size: 11px;
+        }
+
+        #speedChart {
+            width: 100%;
+            height: 150px;
+            background-color: #0d0d0d;
+            border: 1px solid #333;
+            border-radius: 2px;
+        }
+
+        /* Config Section */
+        .config-section {
+            background-color: #1a1a1a;
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            padding: 12px;
+        }
+
+        .config-title {
+            color: #00ff00;
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-size: 11px;
+            border-bottom: 1px solid #333;
+            padding-bottom: 8px;
+        }
+
+        .config-item {
+            margin-bottom: 8px;
+            font-size: 10px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .config-label {
+            color: #888;
+            min-width: 80px;
+        }
+
+        .config-value {
+            color: #00ff00;
+            font-weight: bold;
+            word-break: break-all;
+            text-align: right;
+            max-width: 150px;
+        }
+
+        /* Tier Bars */
+        .tier-section {
+            background-color: #1a1a1a;
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            padding: 12px;
+        }
+
+        .tier-title {
+            color: #00ff00;
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-size: 11px;
+        }
+
+        .tier-item {
+            margin-bottom: 10px;
+        }
+
+        .tier-label {
+            color: #888;
+            font-size: 10px;
+            margin-bottom: 3px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .tier-bar {
+            width: 100%;
+            height: 20px;
+            background-color: #0d0d0d;
+            border: 1px solid #333;
+            border-radius: 2px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .tier-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #00ff00, #00cc00);
+            transition: width 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #000;
+            font-weight: bold;
+            font-size: 10px;
+            text-shadow: 1px 1px 2px #00ff00;
+        }
+
+        /* GPU Info Section */
+        .gpu-info {
+            background-color: #1a1a1a;
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            padding: 12px;
+        }
+
+        .gpu-info-title {
+            color: #00ff00;
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-size: 11px;
+        }
+
+        .gpu-info-item {
+            margin-bottom: 8px;
+            font-size: 10px;
+        }
+
+        .gpu-info-label {
+            color: #888;
+            display: inline-block;
+            min-width: 70px;
+        }
+
+        .gpu-info-value {
+            color: #00ff00;
+            font-weight: bold;
+        }
+
+        /* Found Overlay */
+        .found-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: rgba(0, 0, 0, 0.9);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+            gap: 30px;
+        }
+
+        .found-overlay.show {
+            display: flex;
+        }
+
+        .found-banner {
+            background: linear-gradient(90deg, #00cc00, #00ff00);
+            color: #000;
+            padding: 40px;
+            border-radius: 5px;
+            font-size: 48px;
+            font-weight: bold;
+            text-align: center;
+            box-shadow: 0 0 50px #00ff00;
+            animation: pulse 0.5s ease-in-out;
+        }
+
+        .found-password {
+            background-color: #1a3a1a;
+            border: 2px solid #00ff00;
+            padding: 20px;
+            border-radius: 5px;
+            text-align: center;
+            font-size: 24px;
+            color: #00ff00;
+            font-weight: bold;
+            max-width: 600px;
+            word-break: break-all;
+        }
+
+        .found-close {
+            padding: 12px 24px;
+            background-color: #003300;
+            border: 1px solid #00ff00;
+            color: #00ff00;
+            cursor: pointer;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 14px;
+            font-weight: bold;
+            border-radius: 2px;
+        }
+
+        .found-close:hover {
+            background-color: #00ff00;
+            color: #000;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.95; transform: scale(1.02); }
+        }
+
+        /* Empty State */
+        .feed-empty {
+            padding: 40px 20px;
+            text-align: center;
+            color: #555;
+            font-size: 12px;
+        }
+
+        /* Responsive */
+        @media (max-width: 1024px) {
+            .main-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .sidebar {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 15px;
+            }
+
+            .chart-section {
+                grid-column: 1 / -1;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .topbar {
+                grid-template-columns: 1fr;
+                gap: 10px;
+            }
+
+            .control-panel {
+                flex-direction: column;
+            }
+
+            button {
+                width: 100%;
+            }
+
+            .feed-row {
+                grid-template-columns: 1fr;
+                gap: 5px;
+                padding: 8px;
+            }
+
+            .feed-cell {
+                display: flex;
+                justify-content: space-between;
+            }
+
+            .feed-cell::before {
+                content: attr(data-label);
+                font-weight: bold;
+                color: #888;
+                margin-right: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Top Bar -->
+        <div class="topbar">
+            <div class="topbar-item">
+                <span class="topbar-label">MODE</span>
+                <span class="mode-badge gpu" id="modeBadge">GPU</span>
+                <span class="indicator-light active" id="modeLight"></span>
+            </div>
+            <div class="topbar-item">
+                <span class="topbar-label">GPU</span>
+                <span class="topbar-value" id="gpuName">—</span>
+            </div>
+            <div class="topbar-item">
+                <span class="topbar-label">SPEED</span>
+                <span class="topbar-value" id="speedValue">0 pwd/s</span>
+            </div>
+            <div class="topbar-item">
+                <span class="topbar-label">CHECKED</span>
+                <span class="topbar-value" id="checkedValue">0</span>
+            </div>
+            <div class="topbar-item">
+                <span class="topbar-label">STATUS</span>
+                <span class="status-badge stopped" id="statusBadge">STOPPED</span>
+            </div>
+            <div class="topbar-item">
+                <span class="topbar-label">TIME</span>
+                <span class="topbar-value" id="timeValue">00:00:00</span>
+            </div>
+            <div class="spacer"></div>
+        </div>
+
+        <!-- Control Panel -->
+        <div class="control-panel">
+            <button id="startBtn" onclick="controlStart()">▶ START</button>
+            <button id="pauseBtn" onclick="controlPause()" disabled>⏸ PAUSE</button>
+            <button id="resumeBtn" onclick="controlResume()" disabled>▶ RESUME</button>
+            <button id="stopBtn" onclick="controlStop()" disabled>⏹ STOP</button>
+            <button id="benchmarkBtn" onclick="runBenchmark()">⚙ BENCHMARK</button>
+        </div>
+
+        <!-- Main Grid -->
+        <div class="main-grid">
+            <!-- Feed Section -->
+            <div class="feed-section">
+                <div class="feed-header">
+                    <span>TIME</span>
+                    <span>PASSWORD</span>
+                    <span style="text-align:right">ACCT</span>
+                    <span style="text-align:right">GAP</span>
+                    <span>WALLET OUTPUT</span>
+                    <span style="text-align:center">STATUS</span>
+                </div>
+                <div class="feed-table" id="feedTable">
+                    <div class="feed-empty">Awaiting start...</div>
+                </div>
+            </div>
+
+            <!-- Sidebar -->
+            <div class="sidebar">
+                <!-- Speed Chart -->
+                <div class="chart-section">
+                    <div class="chart-title">SPEED (30s)</div>
+                    <canvas id="speedChart"></canvas>
+                </div>
+
+                <!-- GPU Info -->
+                <div class="gpu-info">
+                    <div class="gpu-info-title">GPU INFO</div>
+                    <div class="gpu-info-item">
+                        <span class="gpu-info-label">Mode:</span>
+                        <span class="gpu-info-value" id="gpuInfoMode">—</span>
+                    </div>
+                    <div class="gpu-info-item">
+                        <span class="gpu-info-label">Active:</span>
+                        <span class="gpu-info-value" id="gpuActive">No</span>
+                    </div>
+                    <div class="gpu-info-item">
+                        <span class="gpu-info-label">Memory:</span>
+                        <span class="gpu-info-value" id="gpuMemory">—</span>
+                    </div>
+                    <div class="gpu-info-item">
+                        <span class="gpu-info-label">Util:</span>
+                        <span class="gpu-info-value" id="gpuUtil">0%</span>
+                    </div>
+                </div>
+
+                <!-- Config Section -->
+                <div class="config-section">
+                    <div class="config-title">CONFIG</div>
+                    <div class="config-item">
+                        <span class="config-label">Target:</span>
+                        <span class="config-value" id="targetAddr" title="">—</span>
+                    </div>
+                    <div class="config-item">
+                        <span class="config-label">Backups:</span>
+                        <span class="config-value" id="backupCount">—</span>
+                    </div>
+                    <div class="config-item">
+                        <span class="config-label">Accounts:</span>
+                        <span class="config-value" id="accountCount">—</span>
+                    </div>
+                    <div class="config-item">
+                        <span class="config-label">Standards:</span>
+                        <span class="config-value" id="standardsCount">—</span>
+                    </div>
+                    <div class="config-item">
+                        <span class="config-label">Gap:</span>
+                        <span class="config-value" id="gapLimit">—</span>
+                    </div>
+                </div>
+
+                <!-- Tier Progress -->
+                <div class="tier-section">
+                    <div class="tier-title">TIER PROGRESS</div>
+                    <div class="tier-item">
+                        <div class="tier-label">
+                            <span>Tier 1</span>
+                            <span id="tier1Percent">0%</span>
+                        </div>
+                        <div class="tier-bar">
+                            <div class="tier-fill" id="tier1Fill" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="tier-item">
+                        <div class="tier-label">
+                            <span>Tier 2</span>
+                            <span id="tier2Percent">0%</span>
+                        </div>
+                        <div class="tier-bar">
+                            <div class="tier-fill" id="tier2Fill" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="tier-item">
+                        <div class="tier-label">
+                            <span>Tier 3</span>
+                            <span id="tier3Percent">0%</span>
+                        </div>
+                        <div class="tier-bar">
+                            <div class="tier-fill" id="tier3Fill" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Found Overlay -->
+    <div class="found-overlay" id="foundOverlay">
+        <div class="found-banner">✓ PASSWORD FOUND</div>
+        <div class="found-password" id="foundPassword"></div>
+        <button class="found-close" onclick="closeFundOverlay()">CLOSE</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
+    <script>
+        // Global state
+        let state = {
+            running: false,
+            paused: false,
+            mode: 'CPU',
+            gpu_name: null,
+            total_checked: 0,
+            current_speed: 0,
+            speed_history: [],
+            start_time: null,
+            feed: [],
+            config: {
+                target_address: null,
+                backups_count: 0,
+                accounts: 0,
+                standards: 0,
+                gap_limit: 0
+            }
+        };
+
+        // Socket.IO Connection
+        const socket = io();
+
+        socket.on('connect', function() {
+            console.log('Connected to server');
+            fetchInitialData();
+        });
+
+        socket.on('status', function(data) {
+            updateState(data);
+        });
+
+        socket.on('feed', function(data) {
+            if (Array.isArray(data)) {
+                state.feed = data;
+            } else {
+                state.feed.unshift(data);
+                state.feed = state.feed.slice(0, 100); // Keep last 100
+            }
+            renderFeed();
+        });
+
+        socket.on('found', function(data) {
+            showFoundOverlay(data.password);
+        });
+
+        // Fetch initial data from API
+        function fetchInitialData() {
+            fetch('/api/status')
+                .then(r => r.json())
+                .then(data => {
+                    updateState(data);
+                })
+                .catch(e => console.error('Status fetch error:', e));
+
+            fetch('/api/feed')
+                .then(r => r.json())
+                .then(data => {
+                    state.feed = data;
+                    renderFeed();
+                })
+                .catch(e => console.error('Feed fetch error:', e));
+        }
+
+        // Update state and UI
+        // Server sends: {cracker: {...}, generator: {...}, tiers: [...], config: {...}, found: ...}
+        // Cracker status fields: running, paused, mode, gpu_name, total_checked, current_speed, speed_history, timestamp
+        function updateState(data) {
+            const c = data.cracker || data;  // Handle both nested and flat format
+            state.running = c.running || false;
+            state.paused = c.paused || false;
+            state.mode = (c.mode || 'cpu').toUpperCase();
+            state.gpu_name = c.gpu_name || null;
+            state.total_checked = c.total_checked || 0;
+            state.current_speed = c.current_speed || 0;
+            state.speed_history = c.speed_history || [];
+
+            // Store tiers from server if present
+            if (data.tiers) {
+                state.tiers = data.tiers;
+            }
+            // Store config
+            if (data.config) {
+                state.config = data.config;
+            }
+
+            if (!state.start_time && state.running) {
+                state.start_time = new Date(c.timestamp || Date.now());
+            }
+
+            renderTopBar();
+            renderControlButtons();
+            updateSpeedChart();
+            updateTierProgress();
+        }
+
+        // Render top bar + config + GPU info
+        function renderTopBar() {
+            const modeBadge = document.getElementById('modeBadge');
+            const modeLight = document.getElementById('modeLight');
+            const gpuName = document.getElementById('gpuName');
+            const speedValue = document.getElementById('speedValue');
+            const checkedValue = document.getElementById('checkedValue');
+            const statusBadge = document.getElementById('statusBadge');
+            const timeValue = document.getElementById('timeValue');
+            const gpuInfoMode = document.getElementById('gpuInfoMode');
+            const gpuActive = document.getElementById('gpuActive');
+
+            // Mode badge
+            if (state.mode === 'GPU') {
+                modeBadge.className = 'mode-badge gpu';
+                modeBadge.textContent = 'GPU';
+                modeLight.className = 'indicator-light active';
+                gpuActive.textContent = 'Yes';
+                gpuActive.style.color = '#00ff00';
+            } else {
+                modeBadge.className = 'mode-badge cpu';
+                modeBadge.textContent = 'CPU';
+                modeLight.className = 'indicator-light inactive';
+                gpuActive.textContent = 'No';
+            }
+
+            gpuInfoMode.textContent = state.mode;
+
+            // GPU name
+            gpuName.textContent = state.gpu_name || '—';
+
+            // Speed
+            const speedFormatted = formatSpeed(state.current_speed);
+            speedValue.textContent = speedFormatted + ' pwd/s';
+
+            // Total checked
+            checkedValue.textContent = formatNumber(state.total_checked);
+
+            // Status badge
+            let statusClass = 'stopped';
+            let statusText = 'STOPPED';
+            if (state.running && !state.paused) {
+                statusClass = 'running';
+                statusText = 'RUNNING';
+            } else if (state.paused) {
+                statusClass = 'paused';
+                statusText = 'PAUSED';
+            }
+            statusBadge.className = 'status-badge ' + statusClass;
+            statusBadge.textContent = statusText;
+
+            // Elapsed time
+            if (state.running) {
+                const elapsed = Math.floor((Date.now() - state.start_time.getTime()) / 1000);
+                timeValue.textContent = formatTime(elapsed);
+            }
+
+            // Config section
+            if (state.config) {
+                const c = state.config;
+                const addr = c.target_address || '—';
+                document.getElementById('targetAddr').textContent = addr.length > 16 ? addr.slice(0,8) + '...' + addr.slice(-8) : addr;
+                document.getElementById('targetAddr').title = addr;
+                document.getElementById('backupCount').textContent = c.backups_count || (c.backups ? c.backups.length : '—');
+                const accts = c.accounts;
+                document.getElementById('accountCount').textContent = Array.isArray(accts) ? accts.length : (accts || '—');
+                const stds = c.standards;
+                document.getElementById('standardsCount').textContent = Array.isArray(stds) ? stds.join(', ') : (stds || '—');
+                document.getElementById('gapLimit').textContent = c.gap_limit || '—';
+            }
+        }
+
+        // Render control buttons
+        function renderControlButtons() {
+            const startBtn = document.getElementById('startBtn');
+            const pauseBtn = document.getElementById('pauseBtn');
+            const resumeBtn = document.getElementById('resumeBtn');
+            const stopBtn = document.getElementById('stopBtn');
+
+            if (state.running && !state.paused) {
+                startBtn.disabled = true;
+                pauseBtn.disabled = false;
+                resumeBtn.disabled = true;
+                stopBtn.disabled = false;
+            } else if (state.paused) {
+                startBtn.disabled = true;
+                pauseBtn.disabled = true;
+                resumeBtn.disabled = false;
+                stopBtn.disabled = false;
+            } else {
+                startBtn.disabled = false;
+                pauseBtn.disabled = true;
+                resumeBtn.disabled = true;
+                stopBtn.disabled = true;
+            }
+        }
+
+        // Render feed with expandable rows
+        function renderFeed() {
+            const feedTable = document.getElementById('feedTable');
+
+            if (state.feed.length === 0) {
+                feedTable.innerHTML = '<div class="feed-empty">Awaiting start...</div>';
+                return;
+            }
+
+            feedTable.innerHTML = state.feed.map((row, idx) => {
+                const statusClass = row.status === 'found' ? 'success' : row.status === 'error' ? 'error' : '';
+                const hasDetail = row.accounts && row.accounts.length > 0;
+                const clickable = hasDetail ? 'clickable' : '';
+                const onclick = hasDetail ? `onclick="toggleDetail(${idx})"` : '';
+                // Build detail section if account data present
+                let detailHtml = '';
+                if (hasDetail) {
+                    detailHtml = `<div class="feed-detail" id="detail-${idx}">`;
+                    for (const acct of row.accounts) {
+                        detailHtml += `<div class="detail-account">`;
+                        detailHtml += `<div class="detail-account-header">Account ${acct.index}</div>`;
+                        if (acct.addresses && acct.addresses.length > 0) {
+                            for (const addr of acct.addresses) {
+                                const matchClass = addr.match ? 'match' : '';
+                                detailHtml += `<div class="detail-address ${matchClass}">${addr.path}: ${escapeHtml(addr.address)}</div>`;
+                            }
+                        }
+                        detailHtml += `</div>`;
+                    }
+                    detailHtml += `</div>`;
+                }
+                return `
+                    <div class="feed-row ${statusClass} ${clickable}" ${onclick}>
+                        <div class="feed-cell time">${row.timestamp}</div>
+                        <div class="feed-cell password">${escapeHtml(row.password)}${hasDetail ? ' ▸' : ''}</div>
+                        <div class="feed-cell account">${row.account_range || '—'}</div>
+                        <div class="feed-cell gap">${row.gap_limit || '—'}</div>
+                        <div class="feed-cell address">${escapeHtml(row.last_address || '—')}</div>
+                        <div class="feed-cell status">${row.status || '—'}</div>
+                    </div>
+                    ${detailHtml}
+                `;
+            }).join('');
+        }
+
+        function toggleDetail(idx) {
+            const el = document.getElementById('detail-' + idx);
+            if (el) el.classList.toggle('expanded');
+        }
+
+        // Speed chart
+        function updateSpeedChart() {
+            const canvas = document.getElementById('speedChart');
+            const ctx = canvas.getContext('2d');
+            const data = state.speed_history.slice(-30);
+
+            // Set canvas resolution to match display size
+            const rect = canvas.getBoundingClientRect();
+            if (canvas.width !== rect.width || canvas.height !== rect.height) {
+                canvas.width = rect.width;
+                canvas.height = rect.height;
+            }
+
+            const width = canvas.width;
+            const height = canvas.height;
+            const padLeft = 50;
+            const padRight = 15;
+            const padTop = 15;
+            const padBottom = 20;
+
+            ctx.fillStyle = '#0d0d0d';
+            ctx.fillRect(0, 0, width, height);
+
+            if (!data || data.length === 0) return;
+
+            const max = Math.max(...data, 1);
+            // Round max up to nice number
+            const niceMax = max < 10 ? 10 : max < 50 ? 50 : max < 100 ? 100 : max < 500 ? 500 : max < 1000 ? 1000 : Math.ceil(max / 100) * 100;
+            const pointSpacing = (width - padLeft - padRight) / Math.max(data.length - 1, 1);
+            const plotH = height - padTop - padBottom;
+            const yScale = plotH / niceMax;
+
+            // Grid lines + Y-axis labels
+            ctx.font = '10px Courier New';
+            ctx.textAlign = 'right';
+            const numLines = 4;
+            for (let i = 0; i <= numLines; i++) {
+                const val = (niceMax / numLines) * (numLines - i);
+                const y = padTop + (i * plotH) / numLines;
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 0.5;
+                ctx.beginPath();
+                ctx.moveTo(padLeft, y);
+                ctx.lineTo(width - padRight, y);
+                ctx.stroke();
+                // Label
+                ctx.fillStyle = '#888';
+                ctx.fillText(formatSpeed(val), padLeft - 5, y + 4);
+            }
+
+            // Draw line
+            ctx.strokeStyle = '#00ff00';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            data.forEach((value, idx) => {
+                const x = padLeft + idx * pointSpacing;
+                const y = padTop + plotH - value * yScale;
+                if (idx === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            });
+            ctx.stroke();
+
+            // Draw points
+            ctx.fillStyle = '#00ff00';
+            data.forEach((value, idx) => {
+                const x = padLeft + idx * pointSpacing;
+                const y = padTop + plotH - value * yScale;
+                ctx.beginPath();
+                ctx.arc(x, y, 3, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+
+        // Update tier progress from server data
+        function updateTierProgress() {
+            const tiers = state.tiers || [];
+            for (let i = 0; i < 3; i++) {
+                const tierNum = i + 1;
+                const fillEl = document.getElementById('tier' + tierNum + 'Fill');
+                const pctEl = document.getElementById('tier' + tierNum + 'Percent');
+                if (!fillEl || !pctEl) continue;
+
+                if (i < tiers.length) {
+                    const t = tiers[i];
+                    const pct = t.percentage || 0;
+                    fillEl.style.width = pct.toFixed(1) + '%';
+                    pctEl.textContent = pct.toFixed(1) + '%';
+                } else {
+                    fillEl.style.width = '0%';
+                    pctEl.textContent = '0%';
+                }
+            }
+        }
+
+        // Control functions — don't pass control response to updateState
+        // (WebSocket will push the real status update within 500ms)
+        function controlStart() {
+            fetch('/api/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'start' })
+            }).then(r => r.json()).then(data => console.log('Control:', data));
+        }
+
+        function controlPause() {
+            fetch('/api/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'pause' })
+            }).then(r => r.json()).then(data => console.log('Control:', data));
+        }
+
+        function controlResume() {
+            fetch('/api/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'resume' })
+            }).then(r => r.json()).then(data => console.log('Control:', data));
+        }
+
+        function controlStop() {
+            fetch('/api/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'stop' })
+            }).then(r => r.json()).then(data => console.log('Control:', data));
+        }
+
+        function runBenchmark() {
+            fetch('/api/gpu')
+                .then(r => r.json())
+                .then(data => {
+                    alert('GPU Status:\n\n' +
+                        'Available: ' + (data.available ? 'Yes' : 'No') + '\n' +
+                        'GPU Name: ' + (data.name || 'N/A') + '\n' +
+                        'Memory: ' + (data.memory_gb ? data.memory_gb.toFixed(1) + ' GB' : 'N/A') + '\n' +
+                        'Compute: ' + (data.compute || 'N/A'));
+                })
+                .catch(e => alert('Benchmark error: ' + e.message));
+        }
+
+        // Found overlay
+        function showFoundOverlay(password) {
+            document.getElementById('foundPassword').textContent = password;
+            document.getElementById('foundOverlay').classList.add('show');
+            // Trigger audio notification if available
+            const audio = new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAAB9AAACABAAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj==');
+            audio.play().catch(() => {});
+        }
+
+        function closeFundOverlay() {
+            document.getElementById('foundOverlay').classList.remove('show');
+        }
+
+        // Utility functions
+        function formatSpeed(speed) {
+            if (speed >= 1000000) {
+                return (speed / 1000000).toFixed(1) + 'M';
+            } else if (speed >= 1000) {
+                return (speed / 1000).toFixed(1) + 'K';
+            }
+            return Math.round(speed).toString();
+        }
+
+        function formatNumber(num) {
+            if (num >= 1000000000) {
+                return (num / 1000000000).toFixed(1) + 'B';
+            } else if (num >= 1000000) {
+                return (num / 1000000).toFixed(1) + 'M';
+            } else if (num >= 1000) {
+                return (num / 1000).toFixed(1) + 'K';
+            }
+            return num.toString();
+        }
+
+        function formatTime(seconds) {
+            const h = Math.floor(seconds / 3600);
+            const m = Math.floor((seconds % 3600) / 60);
+            const s = seconds % 60;
+            return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+        }
+
+        function escapeHtml(text) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;'
+            };
+            return text.replace(/[&<>"']/g, m => map[m]);
+        }
+
+        // Update topbar clock
+        setInterval(() => {
+            if (state.running) {
+                const elapsed = Math.floor((Date.now() - state.start_time.getTime()) / 1000);
+                document.getElementById('timeValue').textContent = formatTime(elapsed);
+            }
+        }, 1000);
+
+        // Initial render
+        renderTopBar();
+        renderControlButtons();
+    </script>
+</body>
+</html>

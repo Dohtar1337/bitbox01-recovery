@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Config with real data (use config.json.template)
+config.json
+
+# State files (runtime)
+state/
+*.log
+
+# Compiled CUDA library (build locally)
+*.dll
+*.so
+*.dylib
+*.o
+*.obj
+
+# Candidate password files (generated at runtime)
+candidates/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db

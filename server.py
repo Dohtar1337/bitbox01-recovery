@@ -1,0 +1,601 @@
+"""
+Flask + Flask-SocketIO web server for BitBox password recovery tool V4.
+GPU-accelerated version with mode selection (auto/gpu/cpu).
+Manages state files, serves dashboard, and coordinates cracker/generator processes.
+"""
+
+import json
+import logging
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, Optional
+
+import requests
+from flask import Flask, jsonify, send_file, send_from_directory, request
+from flask_socketio import SocketIO, emit
+from gevent import pywsgi
+from gevent.queue import Queue as GeventQueue
+
+from blockchain import BlockchainChecker
+
+# Logging setup
+logging.basicConfig(
+    level=logging.DEBUG,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+
+class StateFileManager:
+    """Manages reading state files with caching and change detection."""
+
+    def __init__(self, state_dir: str):
+        self.state_dir = Path(state_dir)
+        self.state_dir.mkdir(parents=True, exist_ok=True)
+        self.cache = {}
+        self.mtimes = {}
+
+    def _read_file(self, filename: str) -> Optional[Dict]:
+        filepath = self.state_dir / filename
+        if not filepath.exists():
+            return None
+        try:
+            with open(filepath, "r") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, IOError) as e:
+            logger.warning(f"Failed to read {filename}: {e}")
+            return None
+
+    def get(self, filename: str, default=None) -> Optional[Dict]:
+        filepath = self.state_dir / filename
+        mtime = None
+        if filepath.exists():
+            mtime = filepath.stat().st_mtime
+        if filename in self.cache and self.mtimes.get(filename) == mtime:
+            return self.cache[filename]
+        data = self._read_file(filename)
+        if data is not None:
+            self.cache[filename] = data
+            self.mtimes[filename] = mtime
+            return data
+        if default is not None:
+            self.cache[filename] = default
+        return default
+
+    def write(self, filename: str, data: Dict):
+        filepath = self.state_dir / filename
+        try:
+            with open(filepath, "w") as f:
+                json.dump(data, f, indent=2)
+            self.cache[filename] = data
+            self.mtimes[filename] = filepath.stat().st_mtime
+        except IOError as e:
+            logger.error(f"Failed to write {filename}: {e}")
+
+
+class ProcessManager:
+    """Manages subprocess lifecycle for cracker and generator."""
+
+    def __init__(self, config_path: str = "config.json"):
+        self.cracker_proc = None
+        self.generator_proc = None
+        self.config_path = config_path
+        self.lock = threading.Lock()
+
+    def _stream_output(self, proc, label: str):
+        def _read_stream(stream, level):
+            try:
+                for line in iter(stream.readline, b''):
+                    text = line.decode('utf-8', errors='replace').rstrip()
+                    if text:
+                        logger.log(level, f"[{label}] {text}")
+            except Exception:
+                pass
+            finally:
+                stream.close()
+        threading.Thread(target=_read_stream, args=(proc.stdout, logging.INFO), daemon=True).start()
+        threading.Thread(target=_read_stream, args=(proc.stderr, logging.ERROR), daemon=True).start()
+
+    def start_cracker(self, mode: str = "auto"):
+        """Start the cracker process with compute mode."""
+        with self.lock:
+            if self.cracker_proc and self.cracker_proc.poll() is None:
+                logger.warning("Cracker already running")
+                return False
+            try:
+                self.cracker_proc = subprocess.Popen(
+                    [sys.executable, "-u", "cracker.py",
+                     f"--config={self.config_path}", f"--mode={mode}"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                self._stream_output(self.cracker_proc, "CRACKER")
+                logger.info(f"Started cracker (PID {self.cracker_proc.pid}, mode={mode})")
+                return True
+            except Exception as e:
+                logger.error(f"Failed to start cracker: {e}")
+                return False
+
+    def stop_cracker(self, timeout: int = 10):
+        with self.lock:
+            if not self.cracker_proc:
+                return True
+            if self.cracker_proc.poll() is not None:
+                return True
+            try:
+                self.cracker_proc.terminate()
+                self.cracker_proc.wait(timeout=timeout)
+                logger.info("Cracker stopped gracefully")
+                return True
+            except subprocess.TimeoutExpired:
+                logger.warning("Cracker didn't stop; killing it")
+                self.cracker_proc.kill()
+                return False
+            except Exception as e:
+                logger.error(f"Error stopping cracker: {e}")
+                return False
+
+    def start_generator(self, mode: str, rounds: int):
+        with self.lock:
+            if self.generator_proc and self.generator_proc.poll() is None:
+                logger.warning("Generator already running")
+                return False
+            try:
+                if mode == "live":
+                    cmd = [sys.executable, "generator.py", "--live",
+                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                elif mode == "llm":
+                    cmd = [sys.executable, "generator.py", "--llm",
+                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                elif mode == "mutate":
+                    cmd = [sys.executable, "generator.py", "--mutate",
+                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                else:
+                    cmd = [sys.executable, "generator.py", "--llm", "--mutate",
+                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                self.generator_proc = subprocess.Popen(
+                    cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                )
+                self._stream_output(self.generator_proc, "GENERATOR")
+                logger.info(f"Started generator (PID {self.generator_proc.pid})")
+                return True
+            except Exception as e:
+                logger.error(f"Failed to start generator: {e}")
+                return False
+
+    def is_cracker_running(self) -> bool:
+        with self.lock:
+            return self.cracker_proc and self.cracker_proc.poll() is None
+
+    def cleanup(self):
+        self.stop_cracker()
+        if self.generator_proc:
+            try:
+                self.generator_proc.terminate()
+                self.generator_proc.wait(timeout=5)
+            except Exception:
+                try: self.generator_proc.kill()
+                except: pass
+
+
+class BitBoxServer:
+    """Flask-SocketIO web server for BitBox password recovery V4."""
+
+    def __init__(self, config_path: str = "config.json"):
+        self.config = self._load_config(config_path)
+        self.config_path = config_path
+        self.state_manager = StateFileManager(self.config.get("state_dir", "state"))
+        self.process_manager = ProcessManager(config_path=config_path)
+        self.blockchain_checker = BlockchainChecker(self.config)
+
+        # Flask app
+        self.app = Flask(__name__)
+        self.app.config["SECRET_KEY"] = "bitbox-recovery"
+        self.socketio = SocketIO(self.app, cors_allowed_origins="*", async_mode="gevent")
+
+        # State tracking
+        self.last_found_state = None
+        self.ws_thread = None
+        self.ws_running = False
+
+        self._setup_routes()
+
+    def _load_config(self, config_path: str) -> Dict:
+        try:
+            with open(config_path, "r") as f:
+                config = json.load(f)
+            logger.info(f"Loaded config from {config_path}")
+            return config
+        except FileNotFoundError:
+            logger.warning(f"Config file {config_path} not found; using defaults")
+            return {
+                "server": {"host": "0.0.0.0", "port": 3010},
+                "state_dir": "state", "candidates_dir": "candidates",
+                "backups": [], "target_address": "",
+                "compute_mode": "auto", "notifications": {},
+            }
+        except json.JSONDecodeError as e:
+            logger.error(f"Failed to parse config: {e}")
+            sys.exit(1)
+
+    def _setup_routes(self):
+
+        @self.app.route("/")
+        def serve_dashboard():
+            dashboard_path = Path("static") / "dashboard.html"
+            if dashboard_path.exists():
+                return send_file(dashboard_path)
+            return "Dashboard not found", 404
+
+        @self.app.route("/static/<path:path>")
+        def serve_static(path):
+            return send_from_directory("static", path)
+
+        # ── Status ──────────────────────────────────────────────────
+
+        @self.app.route("/api/status")
+        def get_status():
+            return jsonify(self._get_api_status())
+
+        # ── GPU info ────────────────────────────────────────────────
+
+        @self.app.route("/api/gpu")
+        def get_gpu():
+            try:
+                from gpu_engine import get_gpu_status
+                return jsonify(get_gpu_status())
+            except ImportError:
+                return jsonify({"available": False, "error": "gpu_engine not found"})
+            except Exception as e:
+                return jsonify({"available": False, "error": str(e)})
+
+        # ── Feed ────────────────────────────────────────────────────
+
+        @self.app.route("/api/feed")
+        def get_feed():
+            state_dir = Path(self.config.get("state_dir", "state"))
+            feed_log_path = state_dir / "feed.log"
+            if not feed_log_path.exists():
+                return jsonify([])
+            try:
+                with open(feed_log_path, 'r', encoding='utf-8') as f:
+                    lines = f.readlines()
+                entries = []
+                for line in lines[-100:]:
+                    try:
+                        entries.append(json.loads(line))
+                    except json.JSONDecodeError:
+                        pass
+                return jsonify(entries)
+            except IOError:
+                return jsonify([])
+
+        # ── Found ───────────────────────────────────────────────────
+
+        @self.app.route("/api/found")
+        def get_found():
+            found_data = self.state_manager.get("found.json")
+            if found_data:
+                return jsonify(found_data)
+            return jsonify({"found": False})
+
+        # ── Control (start/stop/pause/resume) ───────────────────────
+
+        @self.app.route("/api/control", methods=["POST"])
+        def control():
+            data = request.get_json() or {}
+            action = data.get("action", "").lower()
+
+            if action not in ["start", "stop", "pause", "resume"]:
+                return jsonify({"error": "Invalid action"}), 400
+
+            # Write control command for cracker to read
+            self.state_manager.write("control.json", {
+                "action": action, "timestamp": datetime.now().isoformat()
+            })
+
+            mode = self.config.get("compute_mode", "auto")
+
+            if action == "start":
+                if not self.process_manager.is_cracker_running():
+                    self.process_manager.start_cracker(mode=mode)
+                else:
+                    self.state_manager.write("control.json", {
+                        "action": "resume", "timestamp": datetime.now().isoformat()
+                    })
+                self._send_telegram_message(f"BitBox Recovery V4 cracker started (mode={mode})")
+            elif action == "stop":
+                self.process_manager.stop_cracker()
+                self._send_telegram_message("BitBox Recovery V4 cracker stopped")
+            elif action == "pause":
+                self._send_telegram_message("BitBox Recovery V4 cracker paused")
+            elif action == "resume":
+                self._send_telegram_message("BitBox Recovery V4 cracker resumed")
+
+            running = self.process_manager.is_cracker_running()
+            cracker_status = self.state_manager.get("status.json", {})
+
+            return jsonify({
+                "status": "ok", "action": action,
+                "running": running, "cracker_status": cracker_status
+            })
+
+        # ── Generate ────────────────────────────────────────────────
+
+        @self.app.route("/api/generate", methods=["POST"])
+        def generate():
+            data = request.get_json() or {}
+            mode = data.get("mode", "mutate").lower()
+            rounds = data.get("rounds", 5)
+            if mode not in ["llm", "mutate", "live"]:
+                return jsonify({"error": "Invalid mode"}), 400
+            if self.process_manager.start_generator(mode, rounds):
+                self._send_telegram_message("Password generator started")
+            return jsonify({"status": "generator_started"})
+
+        # ── Export ──────────────────────────────────────────────────
+
+        @self.app.route("/api/export")
+        def export():
+            try:
+                state_dir = Path(self.config.get("state_dir", "state"))
+                feed_log_path = state_dir / "feed.log"
+                feed_data = []
+                if feed_log_path.exists():
+                    with open(feed_log_path, 'r', encoding='utf-8') as f:
+                        for line in f:
+                            try: feed_data.append(json.loads(line))
+                            except json.JSONDecodeError: pass
+
+                export_data = {
+                    "timestamp": datetime.now().isoformat(),
+                    "feed": feed_data,
+                    "status": self.state_manager.get("status.json", {}),
+                }
+                response = jsonify(export_data)
+                response.headers["Content-Disposition"] = "attachment; filename=bitbox_export.json"
+                return response
+            except Exception as e:
+                logger.error(f"Failed to export: {e}")
+                return jsonify({"error": "Export failed"}), 500
+
+    # ── Internal helpers ────────────────────────────────────────────
+
+    def _get_api_status(self) -> Dict:
+        cracker_status = self.state_manager.get("status.json", {})
+        generator_status = self.state_manager.get("generator_status.json", {})
+        found_data = self.state_manager.get("found.json")
+        blockchain_status = self.blockchain_checker.get_status()
+
+        config_response = {
+            "target_address": self.config.get("target_address", ""),
+            "backups_count": len(self.config.get("backups", [])),
+            "backups": self.config.get("backups", []),
+            "accounts": self.config.get("accounts", list(range(10))),
+            "standards": self.config.get("derivation_standards", ["BIP49", "BIP44", "BIP84"]),
+            "gap_limit": self.config.get("address_gap_limit", 50),
+            "cpu_percent": self.config.get("cpu_usage_percent", 60),
+            "length_min": self.config.get("password_length_min", 5),
+            "length_max": self.config.get("password_length_max", 17),
+        }
+
+        tiers = self._get_tiers_status()
+
+        return {
+            "cracker": cracker_status,
+            "generator": generator_status,
+            "blockchain": blockchain_status,
+            "found": found_data,
+            "config": config_response,
+            "tiers": tiers,
+        }
+
+    def _get_tiers_status(self) -> list:
+        tiers = []
+        candidates_dir = Path(self.config.get("candidate_dir", self.config.get("candidates_dir", "candidates")))
+        if not candidates_dir.exists():
+            return tiers
+        try:
+            for tier_file in sorted(candidates_dir.glob("tier*.txt")):
+                try:
+                    with open(tier_file) as f:
+                        total = sum(1 for _ in f)
+                    cracker_status = self.state_manager.get("status.json", {})
+                    file_progress = cracker_status.get("file_progress", {})
+                    checked = file_progress.get(tier_file.name, 0)
+                    pct = (checked / total * 100) if total > 0 else 0
+                    tiers.append({
+                        "name": f"Tier {len(tiers) + 1}",
+                        "file": tier_file.name, "total": total,
+                        "checked": checked, "percentage": pct,
+                    })
+                except Exception as e:
+                    logger.warning(f"Failed to read {tier_file}: {e}")
+        except Exception as e:
+            logger.warning(f"Failed to scan candidates: {e}")
+        return tiers
+
+    # ── WebSocket emit loop ─────────────────────────────────────────
+
+    def _emit_status_updates(self):
+        """Emit status + feed to all connected clients every 500ms."""
+        while self.ws_running:
+            try:
+                status = self._get_api_status()
+                self.socketio.emit("status", status, namespace="/")
+
+                # Feed from append-only log
+                state_dir = Path(self.config.get("state_dir", "state"))
+                feed_log_path = state_dir / "feed.log"
+                feed = []
+                if feed_log_path.exists():
+                    with open(feed_log_path, 'r', encoding='utf-8') as f:
+                        lines = f.readlines()
+                        for line in lines[-100:]:
+                            try: feed.append(json.loads(line))
+                            except json.JSONDecodeError: pass
+                self.socketio.emit("feed", feed, namespace="/")
+
+                # Found detection
+                found_data = self.state_manager.get("found.json")
+                if found_data and found_data != self.last_found_state:
+                    self.last_found_state = found_data
+                    self._trigger_notifications(found_data)
+                    self.socketio.emit("found", found_data, namespace="/")
+
+                time.sleep(0.5)
+            except Exception as e:
+                logger.error(f"Error in WebSocket emit loop: {e}")
+                time.sleep(0.5)
+
+    # ── Notifications ───────────────────────────────────────────────
+
+    def _send_telegram_message(self, message: str):
+        try:
+            notifications = self.config.get("notifications", {})
+            telegram_config = notifications.get("telegram", {})
+            if not telegram_config.get("enabled"):
+                return
+            token = telegram_config.get("bot_token", "")
+            chat_id = telegram_config.get("chat_id", "")
+            if not token or not chat_id:
+                return
+            url = f"https://api.telegram.org/bot{token}/sendMessage"
+            resp = requests.post(url, json={"chat_id": chat_id, "text": message}, timeout=10)
+            resp.raise_for_status()
+            logger.info(f"Telegram: {message}")
+        except Exception as e:
+            logger.error(f"Telegram failed: {e}")
+
+    def _trigger_notifications(self, found_data: Dict):
+        notifications = self.config.get("notifications", {})
+        if notifications.get("telegram", {}).get("enabled"):
+            self._notify_telegram(found_data, notifications["telegram"])
+        if notifications.get("webhook", {}).get("enabled"):
+            self._notify_webhook(found_data, notifications["webhook"])
+        logger.info("FOUND notification triggered")
+
+    def _notify_telegram(self, found_data: Dict, config: Dict):
+        try:
+            token = config.get("bot_token", "")
+            chat_id = config.get("chat_id", "")
+            if not token or not chat_id:
+                return
+            msg = (
+                f"PASSWORD FOUND!\n\n"
+                f"Address: {found_data.get('address', 'N/A')}\n"
+                f"Password: {found_data.get('password', 'N/A')}\n"
+                f"Path: {found_data.get('derivation_path', 'N/A')}\n"
+                f"Timestamp: {found_data.get('timestamp', 'N/A')}"
+            )
+            url = f"https://api.telegram.org/bot{token}/sendMessage"
+            requests.post(url, json={"chat_id": chat_id, "text": msg}, timeout=10)
+            logger.info("Telegram FOUND notification sent")
+        except Exception as e:
+            logger.error(f"Telegram FOUND notification failed: {e}")
+
+    def _notify_webhook(self, found_data: Dict, config: Dict):
+        try:
+            url = config.get("url", "")
+            if not url:
+                return
+            requests.post(url, json=found_data, timeout=10)
+            logger.info("Webhook notification sent")
+        except Exception as e:
+            logger.error(f"Webhook notification failed: {e}")
+
+    # ── Lifecycle ───────────────────────────────────────────────────
+
+    def startup(self):
+        logger.info("BitBox Recovery Server V4 (GPU-accelerated) starting up...")
+
+        # Clear stale state files
+        state_dir = Path(self.config.get("state_dir", "state"))
+        for stale_file in ["status.json", "control.json", "feed.log"]:
+            stale_path = state_dir / stale_file
+            if stale_path.exists():
+                try:
+                    stale_path.unlink()
+                    logger.info(f"Cleared stale: {stale_file}")
+                except Exception as e:
+                    logger.warning(f"Failed to clear {stale_file}: {e}")
+
+        # Verify target address (background)
+        target = self.config.get("target_address", "")
+        if target:
+            def _verify():
+                try:
+                    result = self.blockchain_checker.verify_target(target)
+                    logger.info(f"Target verification: {result}")
+                except Exception as e:
+                    logger.warning(f"Target verification failed: {e}")
+            threading.Thread(target=_verify, daemon=True).start()
+
+        self.blockchain_checker.start_background_checker()
+        self.state_manager.write("control.json", {
+            "action": "idle", "timestamp": datetime.now().isoformat()
+        })
+
+        # Log GPU status
+        try:
+            from gpu_engine import get_gpu_status
+            gpu = get_gpu_status()
+            if gpu.get("available"):
+                logger.info(f"GPU detected: {gpu.get('name')} ({gpu.get('compute')})")
+            else:
+                logger.info("No GPU detected — CPU mode available")
+        except Exception:
+            logger.info("GPU engine not loaded — CPU mode only")
+
+        logger.info("Server initialization complete")
+
+    def run(self, host: str = "0.0.0.0", port: int = 3010, debug: bool = False):
+        self.startup()
+
+        # Start WebSocket emit thread
+        self.ws_running = True
+        self.ws_thread = threading.Thread(target=self._emit_status_updates, daemon=True)
+        self.ws_thread.start()
+
+        # Signal handlers
+        def shutdown_handler(signum, frame):
+            logger.info("Shutdown signal received")
+            self.shutdown()
+            sys.exit(0)
+
+        signal.signal(signal.SIGINT, shutdown_handler)
+        signal.signal(signal.SIGTERM, shutdown_handler)
+
+        logger.info(f"Starting server on {host}:{port}")
+        self.socketio.run(self.app, host=host, port=port, debug=debug)
+
+    def shutdown(self):
+        logger.info("Shutting down...")
+        self.ws_running = False
+        self.blockchain_checker.stop_background_checker()
+        self.process_manager.cleanup()
+        if self.ws_thread:
+            self.ws_thread.join(timeout=5)
+        logger.info("Server shutdown complete")
+
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="BitBox password recovery web server V4")
+    parser.add_argument("--config", default="config.json", help="Path to config.json")
+    parser.add_argument("--host", default="0.0.0.0", help="Server host")
+    parser.add_argument("--port", type=int, default=3010, help="Server port")
+    parser.add_argument("--debug", action="store_true", help="Enable Flask debug mode")
+    args = parser.parse_args()
+
+    server = BitBoxServer(args.config)
+    server.run(host=args.host, port=args.port, debug=args.debug)
+
+
+if __name__ == "__main__":
+    main()

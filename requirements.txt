@@ -1,0 +1,13 @@
+# V4 - GPU Accelerated BitBox01 Recovery
+# Core
+bip-utils>=2.9.0
+
+# Web server
+flask>=3.0.0
+flask-socketio>=5.3.0
+gevent>=24.0.0
+gevent-websocket>=0.10.1
+requests>=2.31.0
+
+# GPU engine has no Python dependencies (uses ctypes to load compiled CUDA library)
+# Build the CUDA library separately: cd cuda && build.bat (Windows) or ./build.sh (Linux)
