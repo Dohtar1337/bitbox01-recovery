@@ -359,10 +359,14 @@ class PasswordGenerator:
                 return data["choices"][0]["message"]["content"]
 
             except requests.Timeout:
-                print(f"  {backend_type} timeout (attempt {attempt+1}/3)", file=sys.stderr)
+                print(f"  {backend_type} timeout after {timeout}s (attempt {attempt+1}/3)", file=sys.stderr)
+                time.sleep(2 ** attempt)
+            except requests.HTTPError as e:
+                body = e.response.text[:500] if e.response else "no body"
+                print(f"  {backend_type} HTTP {e.response.status_code if e.response else '?'}: {body} (attempt {attempt+1}/3)", file=sys.stderr)
                 time.sleep(2 ** attempt)
             except Exception as e:
-                print(f"  {backend_type} error: {e} (attempt {attempt+1}/3)", file=sys.stderr)
+                print(f"  {backend_type} error: {type(e).__name__}: {e} (attempt {attempt+1}/3)", file=sys.stderr)
                 time.sleep(2 ** attempt)
 
         return None
@@ -1169,7 +1173,12 @@ List 500 guesses:"""
                     candidates = self._parse_llm_response(response)
                     total_llm += len(candidates)
 
-                    print(f" got {len(candidates)} candidates")
+                    # Log first 200 chars if LLM returned text but parsed 0 candidates (likely refusal)
+                    if len(candidates) == 0:
+                        preview = response[:300].replace('\n', ' | ')
+                        print(f" got 0 candidates! LLM response preview: {preview}", file=sys.stderr)
+                    else:
+                        print(f" got {len(candidates)} candidates")
 
                     # Generate mutations for these candidates
                     print(f"  Generating mutations...")
@@ -1200,7 +1209,7 @@ List 500 guesses:"""
 
                     self._update_status(phase, "live", total_llm, total_mutations, "live")
                 else:
-                    print(" FAILED")
+                    print(" FAILED - LLM returned None (check stderr for backend errors)")
 
                 round_num += 1
 
