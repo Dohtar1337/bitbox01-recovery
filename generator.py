@@ -44,6 +44,7 @@ class ProfileParser:
             "brands": [],
             "hobbies": [],
             "pets": [],
+            "priority_roots": [],
             "other": []
         }
 
@@ -103,7 +104,7 @@ class ProfileParser:
             with open(output_file, 'w', encoding='utf-8') as f:
                 # If data is a dict with sections, write as structured format
                 if isinstance(data, dict):
-                    for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "other"]:
+                    for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "priority_roots", "other"]:
                         items = data.get(section_name, [])
                         if items:
                             f.write(f"[{section_name}]\n")
@@ -219,6 +220,7 @@ class PasswordGenerator:
         self.password_length_max = self.config.get("password_length_max", 17)
         self.seen_passwords: Set[str] = set()
         self.base_words: List[str] = []
+        self.priority_roots: List[str] = []
         self.profile_data: Dict[str, List[str]] = {}
         self.password_patterns: Dict = {}
         self.llm_config = self.config.get("llm", {})
@@ -243,6 +245,11 @@ class PasswordGenerator:
         # Try to load from profile.txt
         profile_path = self.config.get("profile_path", "profile.txt")
         self.profile_data = ProfileParser.parse(profile_path)
+
+        # Load priority roots if available
+        self.priority_roots = self.profile_data.get("priority_roots", [])
+        if self.priority_roots:
+            print(f"  [Priority] {len(self.priority_roots)} priority roots: {self.priority_roots}")
 
         # Collect all words from all sections
         for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "other"]:
@@ -481,9 +488,44 @@ class PasswordGenerator:
 
         return candidates
 
+    def _filter_relevant(self, passwords: list) -> list:
+        """Filter passwords to only keep those containing profile words."""
+        if not self.priority_roots and not self.base_words:
+            return passwords  # No filter if no profile
+        
+        # Build set of words to check against (lowercase)
+        check_words = set()
+        for w in self.priority_roots:
+            check_words.add(w.lower())
+        for w in self.base_words[:50]:  # Top 50 base words
+            if len(w) >= 3:  # Skip very short words
+                check_words.add(w.lower())
+        
+        if not check_words:
+            return passwords
+        
+        relevant = []
+        irrelevant = []
+        for pwd in passwords:
+            pwd_lower = pwd.lower()
+            if any(word in pwd_lower for word in check_words):
+                relevant.append(pwd)
+            else:
+                irrelevant.append(pwd)
+        
+        if irrelevant:
+            print(f"    [Relevance Filter] Kept {len(relevant)}/{len(passwords)}, "
+                  f"discarded {len(irrelevant)} irrelevant "
+                  f"(e.g. {', '.join(irrelevant[:5])})")
+        
+        return relevant
+
     def _format_profile_for_llm(self) -> str:
         """Format profile data for LLM prompts."""
         lines = []
+
+        if self.priority_roots:
+            lines.append(f"⭐ HIGH PRIORITY ROOT WORDS (most likely in the password): {', '.join(self.priority_roots)}")
 
         if self.profile_data.get("passwords"):
             lines.append(f"KNOWN OLD PASSWORDS: {', '.join(self.profile_data['passwords'][:5])}")
@@ -523,13 +565,18 @@ class PasswordGenerator:
         profile_str = self._format_profile_for_llm()
 
         if pass_num == 1:
+            priority_hint = ""
+            if self.priority_roots:
+                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
+            
             return f"""I am trying to remember a password I created for myself around 2017-2018. I need help brainstorming what it could have been based on my personal information.
 
 Here is what I remember about myself and my habits back then:
 
 {profile_str}
 
-Please help me brainstorm 500 possible passwords I might have created. I typically used combinations of personal words, numbers, and symbols.
+{priority_hint}
+Please help me brainstorm 100 possible passwords I might have created. I typically used combinations of personal words, numbers, and symbols.
 
 Rules:
 - One password per line
@@ -539,6 +586,8 @@ Rules:
 - No spaces within passwords
 - Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
 
+CRITICAL: Every password MUST contain at least one word from my profile. Do NOT invent new base words like Dragon, Phoenix, Unicorn, etc. Stick ONLY to my personal words.
+
 CRITICAL FORMAT RULES:
 - Output ONLY the passwords, one per line
 - Do NOT include any explanations, introductions, or commentary
@@ -546,13 +595,18 @@ CRITICAL FORMAT RULES:
 - Do NOT use bullet points
 - Start outputting immediately with no preamble
 
-List 500 guesses:"""
+List 100 guesses:"""
 
         elif pass_num == 2:
+            priority_hint = ""
+            if self.priority_roots:
+                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
+            
             return f"""I'm still trying to remember my old password from 2018. Here's my profile again:
 
 {profile_str}
 
+{priority_hint}
 The obvious combinations didn't work. What else might I have used? Think about:
 - Passwords I would pick but not immediately recall years later
 - Cultural or language-specific patterns from my background
@@ -563,6 +617,8 @@ The obvious combinations didn't work. What else might I have used? Think about:
 Rules:
 - Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
 
+CRITICAL: Every password MUST contain at least one word from my profile. Do NOT invent new base words like Dragon, Phoenix, Unicorn, etc. Stick ONLY to my personal words.
+
 CRITICAL FORMAT RULES:
 - Output ONLY the passwords, one per line
 - Do NOT include any explanations, introductions, or commentary
@@ -570,14 +626,19 @@ CRITICAL FORMAT RULES:
 - Do NOT use bullet points
 - Start outputting immediately with no preamble
 
-List 500 more possible passwords I might have used:"""
+List 100 more possible passwords I might have used:"""
 
         elif pass_num == 3:
+            priority_hint = ""
+            if self.priority_roots:
+                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
+            
             return f"""I created a password in 2018 and I've been unable to recall it. The common guesses didn't work.
 
 My profile:
 {profile_str}
 
+{priority_hint}
 Think creatively about less obvious passwords I might have chosen:
 - Obscure personal references from my life
 - Phonetic spellings, transliterations, intentional misspellings
@@ -589,6 +650,8 @@ Think creatively about less obvious passwords I might have chosen:
 Rules:
 - Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
 
+CRITICAL: Every password MUST contain at least one word from my profile. Do NOT invent new base words like Dragon, Phoenix, Unicorn, etc. Stick ONLY to my personal words.
+
 CRITICAL FORMAT RULES:
 - Output ONLY the passwords, one per line
 - Do NOT include any explanations, introductions, or commentary
@@ -596,7 +659,7 @@ CRITICAL FORMAT RULES:
 - Do NOT use bullet points
 - Start outputting immediately with no preamble
 
-List 500 creative password guesses:"""
+List 100 creative password guesses:"""
 
         else:
             # Rotate through additional creative angles
@@ -608,15 +671,22 @@ List 500 creative password guesses:"""
                 "acronyms, initials, short phrases, work or school related patterns"
             ]
             angle = angles[(pass_num - 4) % len(angles)]
+            priority_hint = ""
+            if self.priority_roots:
+                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
+            
             return f"""I'm brainstorming passwords I might have created in 2018. Help me think of more options.
 
 My profile:
 {profile_str}
 
+{priority_hint}
 Focus on this style: {angle}
 
 Rules:
 - Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL: Every password MUST contain at least one word from my profile. Do NOT invent new base words like Dragon, Phoenix, Unicorn, etc. Stick ONLY to my personal words.
 
 CRITICAL FORMAT RULES:
 - Output ONLY the passwords, one per line
@@ -625,7 +695,7 @@ CRITICAL FORMAT RULES:
 - Do NOT use bullet points
 - Start outputting immediately with no preamble
 
-List 500 password guesses:"""
+List 100 password guesses:"""
 
     def _get_llm_prompt_multi_pass_abstract(self, pass_num: int) -> str:
         """Abstract mode: no mention of passwords, recovery, wallets, or security."""
@@ -757,7 +827,20 @@ CRITICAL FORMAT RULES:
 
                 print(f" got {len(response)} chars")
                 candidates = self._parse_llm_response(response)
+                candidates = self._filter_relevant(candidates)
                 total_llm += len(candidates)
+
+                # Track consecutive low-relevance passes
+                if len(candidates) < 5:
+                    consecutive_empty += 1
+                    if consecutive_empty >= 3:
+                        print(f"  [Auto-Stop] {consecutive_empty} consecutive passes with <5 relevant candidates. Stopping.")
+                        auto_stop_flag = True
+                else:
+                    consecutive_empty = 0
+
+                if auto_stop_flag:
+                    break
 
                 # Write to tier file
                 output_file = self.candidates_dir / f"tier{round_num}_llm_r{round_num}_p{pass_num}.txt"
@@ -990,97 +1073,104 @@ CRITICAL FORMAT RULES:
         if not words:
             return
 
+        # Split words into priority and non-priority
+        priority_set = set(w.lower() for w in self.priority_roots) if self.priority_roots else set()
+        priority_words = [w for w in words if w.lower() in priority_set]
+        other_words = [w for w in words if w.lower() not in priority_set]
+
         # 1. Case variations
-        for word in words:
+        for word in priority_words + other_words:
             for variant in self._case_variations(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "case"
 
         # 2. Leet speak
-        for word in words:
+        for word in priority_words + other_words:
             for variant in self._leet_speak_variations(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "leet"
 
         # 3. Number suffixes
-        for word in words:
+        for word in priority_words + other_words:
             for variant in self._number_suffixes(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "number_suffix"
 
         # 4. Number prefixes (NEW)
-        for word in words:
+        for word in priority_words + other_words:
             for variant in self._number_prefixes(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "number_prefix"
 
         # 5. Symbol suffixes
-        for word in words:
+        for word in priority_words + other_words:
             for variant in self._symbol_suffixes(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "symbol_suffix"
 
         # 6. Character doubling (NEW)
-        for word in words:
+        for word in priority_words + other_words:
             for variant in self._character_doubling(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "doubling"
 
         # 7. Common typos (NEW)
-        for word in words:
+        for word in priority_words if priority_words else other_words:
             for variant in self._common_typos(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "typo"
 
         # 8. Truncation (NEW)
-        for word in words:
+        for word in priority_words if priority_words else other_words:
             for variant in self._truncation(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "truncation"
 
         # 9. Padding (NEW)
-        for word in words:
+        for word in priority_words if priority_words else other_words:
             for variant in self._padding(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "padding"
 
         # 10. Sandwich numbers (NEW)
-        for word in words:
+        for word in priority_words if priority_words else other_words:
             for variant in self._sandwich_numbers(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "sandwich"
 
         # 11. Year insertion (NEW)
-        for word in words:
+        for word in priority_words if priority_words else other_words:
             for variant in self._year_insertion(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "year_insertion"
 
         # 12. Prefix+suffix combo (NEW)
-        for word in words:
+        for word in priority_words if priority_words else other_words:
             for variant in self._prefix_suffix_combo(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "prefix_suffix_combo"
 
         # 13. Date suffixes
-        for word in words:
+        for word in priority_words if priority_words else other_words:
             for variant in self._date_suffixes(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "date_suffix"
 
         # 14. Separator variations
-        for word in words:
+        for word in priority_words if priority_words else other_words:
             for variant in self._separator_variations(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "separator"
 
         # 15. Two-word combinations
-        for variant, typ in self._two_word_combinations_with_type(words):
+        use_words = priority_words if priority_words else other_words if other_words else words
+        for variant, typ in self._two_word_combinations_with_type(use_words):
             if self._is_valid_password(variant) and self._add_to_seen(variant):
                 yield variant, typ
 
         # 16. Three-word combinations (NEW)
-        for variant in self._three_word_combinations(words):
+        use_words = priority_words if priority_words else other_words if other_words else words
+        for variant in self._three_word_combinations(use_words):
             if self._is_valid_password(variant) and self._add_to_seen(variant):
                 yield variant, "three_combo"
 
@@ -1454,30 +1544,31 @@ CRITICAL FORMAT RULES:
                 phase = f"llm_round_{round_num}"
                 print(f"\n[Live Round {round_num}] LLM brainstorming")
 
-                words_str = ', '.join(self.base_words[:100])
-                prompt = f"""I'm trying to remember a password I created for myself in 2018. Here are words and patterns from my life back then:
+                profile_str = self._format_profile_for_llm()
+                priority_hint = ""
+                if self.priority_roots:
+                    priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
+                prompt = f"""I'm trying to remember a password I created for myself in 2018. Here is my profile:
 
-{words_str}
+{profile_str}
 
-Help me brainstorm 500 passwords I might have used. Combine these words with numbers, symbols, and capitalization variations. One per line, no explanations, no spaces within passwords.
+{priority_hint}Help me brainstorm 100 passwords I might have used. Combine these words with numbers, symbols, and capitalization variations.
+
+CRITICAL: Every password MUST contain at least one word from my profile above. Do NOT invent new base words like Dragon, Phoenix, Unicorn, etc. Stick ONLY to my personal words.
 
 Rules:
 - Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
-
-CRITICAL FORMAT RULES:
-- Output ONLY the passwords, one per line
-- Do NOT include any explanations, introductions, or commentary
-- Do NOT number the lines
-- Do NOT use bullet points
+- One password per line, no explanations, no numbering, no bullet points
 - Start outputting immediately with no preamble
 
-List 500 guesses:"""
+List 100 guesses:"""
 
                 print(f"  Calling LLM...", end='', flush=True)
                 response = self._call_llm(prompt)
 
                 if response is not None and response:
                     candidates = self._parse_llm_response(response)
+                    candidates = self._filter_relevant(candidates)
                     total_llm += len(candidates)
 
                     # Track consecutive failures: 0 candidates = failure
@@ -1574,7 +1665,7 @@ def main():
     parser.add_argument('--mutate', action='store_true', help='Run mutation engine')
     parser.add_argument('--ai-mutate', action='store_true', help='Run AI brainstorming then mutate all results')
     parser.add_argument('--live', action='store_true', help='Run continuous live generation')
-    parser.add_argument('--rounds', type=int, default=5, help='Number of LLM rounds')
+    parser.add_argument('--rounds', type=int, default=3, help='Number of LLM rounds')
     parser.add_argument('--passes', type=int, default=3, help='Number of LLM passes per round')
     parser.add_argument('--prompt-mode', choices=['direct', 'abstract'], default='direct', help='LLM prompt style')
     parser.add_argument('--dry-run', action='store_true', help='Count without writing files')

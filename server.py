@@ -755,6 +755,7 @@ class BitBoxServer:
                     "brands": [],
                     "hobbies": [],
                     "pets": [],
+                    "priority_roots": [],
                     "other": []
                 }
                 raw_text = ""
@@ -781,7 +782,7 @@ class BitBoxServer:
             except Exception as e:
                 logger.error(f"Failed to read profile: {e}")
                 return jsonify({
-                    "sections": {"passwords": [], "names": [], "dates": [], "cities": [], "brands": [], "hobbies": [], "pets": [], "other": []},
+                    "sections": {"passwords": [], "names": [], "dates": [], "cities": [], "brands": [], "hobbies": [], "pets": [], "priority_roots": [], "other": []},
                     "raw": ""
                 })
 
@@ -796,7 +797,7 @@ class BitBoxServer:
                     # Convert sections to text format
                     lines = []
                     sections = data.get("sections", {})
-                    for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "other"]:
+                    for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "priority_roots", "other"]:
                         if section_name in sections and sections[section_name]:
                             lines.append(f"[{section_name}]")
                             for item in sections[section_name]:

@@ -1388,6 +1388,10 @@
                     <!-- Structured Mode -->
                     <div id="structured-mode" class="profile-mode active">
                         <div class="form-group">
+                            <label class="form-label">High Priority Roots</label>
+                            <textarea class="form-textarea" id="priority-roots" rows="3" placeholder="Words most likely in your password (one per line, e.g. Samsung)"></textarea>
+                        </div>
+                        <div class="form-group">
                             <label class="form-label">Known Passwords</label>
                             <textarea class="form-textarea" id="known-passwords" rows="3" placeholder="One per line (e.g., OldPass123!)"></textarea>
                         </div>
@@ -2046,6 +2050,7 @@
                 .then(data => {
                     if (data.sections) {
                         // Populate structured mode
+                        document.getElementById('priority-roots').value = (data.sections.priority_roots || []).join('\n');
                         document.getElementById('known-passwords').value = (data.sections.passwords || []).join('\n');
                         document.getElementById('names').value = (data.sections.names || []).join('\n');
                         document.getElementById('dates').value = (data.sections.dates || []).join('\n');
@@ -2074,6 +2079,7 @@
             if (structuredMode) {
                 // Collect from structured mode
                 const sections = {
+                    priority_roots: document.getElementById('priority-roots').value.split('\n').filter(l => l.trim()),
                     passwords: document.getElementById('known-passwords').value.split('\n').filter(l => l.trim()),
                     names: document.getElementById('names').value.split('\n').filter(l => l.trim()),
                     dates: document.getElementById('dates').value.split('\n').filter(l => l.trim()),
