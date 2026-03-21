@@ -440,6 +440,97 @@
             text-shadow: 1px 1px 2px #00ff00;
         }
 
+        /* LLM Status Section */
+        .llm-status {
+            background-color: #1a1a1a;
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            padding: 12px;
+        }
+
+        .llm-status-title {
+            color: #00ff00;
+            font-weight: bold;
+            margin-bottom: 10px;
+            font-size: 11px;
+        }
+
+        .llm-status-item {
+            margin-bottom: 8px;
+            font-size: 10px;
+        }
+
+        .llm-status-label {
+            color: #888;
+            display: inline-block;
+            min-width: 70px;
+        }
+
+        .llm-status-value {
+            color: #00ff00;
+            font-weight: bold;
+        }
+
+        .llm-status-badge {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: 2px;
+            font-weight: bold;
+            font-size: 10px;
+            min-width: 60px;
+            text-align: center;
+        }
+
+        .llm-status-badge.idle {
+            background-color: #444;
+            color: #888;
+        }
+
+        .llm-status-badge.generating {
+            background-color: #ffcc00;
+            color: #000;
+            animation: pulse-amber 1s ease-in-out infinite;
+        }
+
+        .llm-status-badge.error {
+            background-color: #cc0000;
+            color: #fff;
+        }
+
+        .llm-status-badge.offline {
+            background-color: #1a1a1a;
+            border: 1px solid #555;
+            color: #555;
+        }
+
+        @keyframes pulse-amber {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.6; }
+        }
+
+        .llm-progress-bar {
+            width: 100%;
+            height: 12px;
+            background-color: #0d0d0d;
+            border: 1px solid #333;
+            border-radius: 2px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .llm-progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #ffcc00, #ffdd44);
+            transition: width 0.3s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #000;
+            font-weight: bold;
+            font-size: 8px;
+            text-shadow: 1px 1px 1px #ffcc00;
+        }
+
         /* GPU Info Section */
         .gpu-info {
             background-color: #1a1a1a;
@@ -629,6 +720,14 @@
 
         .profile-form {
             margin-bottom: 20px;
+        }
+
+        .profile-mode {
+            display: none;
+        }
+
+        .profile-mode.active {
+            display: block;
         }
 
         .form-group {
@@ -865,6 +964,40 @@
                 <div class="chart-section">
                     <div class="chart-title">SPEED (30s)</div>
                     <canvas id="speedChart"></canvas>
+                </div>
+
+                <!-- LLM Status -->
+                <div class="llm-status">
+                    <div class="llm-status-title">LLM STATUS</div>
+                    <div class="llm-status-item">
+                        <span class="llm-status-label">Status:</span>
+                        <span class="llm-status-badge offline" id="llmStatusBadge">OFFLINE</span>
+                    </div>
+                    <div class="llm-status-item">
+                        <span class="llm-status-label">Model:</span>
+                        <span class="llm-status-value" id="llmModel">—</span>
+                    </div>
+                    <div class="llm-status-item">
+                        <span class="llm-status-label">Speed:</span>
+                        <span class="llm-status-value" id="llmSpeed">— tok/s</span>
+                    </div>
+                    <div class="llm-status-item">
+                        <span class="llm-status-label">Tokens:</span>
+                        <span class="llm-status-value" id="llmTokens">—</span>
+                    </div>
+                    <div style="margin-bottom: 8px;">
+                        <div class="llm-progress-bar">
+                            <div class="llm-progress-fill" id="llmProgressFill" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="llm-status-item">
+                        <span class="llm-status-label">Prompt:</span>
+                        <span class="llm-status-value" id="llmPrompt">— tok/s</span>
+                    </div>
+                    <div class="llm-status-item">
+                        <span class="llm-status-label">Slots:</span>
+                        <span class="llm-status-value" id="llmSlots">—</span>
+                    </div>
                 </div>
 
                 <!-- GPU Info -->
@@ -1131,6 +1264,9 @@
             renderControlButtons();
             updateSpeedChart();
             updateTierProgress();
+            if (data.llm_monitor) {
+                updateLLMStatus(data.llm_monitor);
+            }
         }
 
         // Render top bar + config + GPU info
@@ -1185,7 +1321,7 @@
             statusBadge.textContent = statusText;
 
             // Elapsed time
-            if (state.running) {
+            if (state.running && state.start_time) {
                 const elapsed = Math.floor((Date.now() - state.start_time.getTime()) / 1000);
                 timeValue.textContent = formatTime(elapsed);
             }
@@ -1278,6 +1414,72 @@
         function toggleDetail(idx) {
             const el = document.getElementById('detail-' + idx);
             if (el) el.classList.toggle('expanded');
+        }
+
+        // Update LLM status
+        function updateLLMStatus(monitor) {
+            const statusBadge = document.getElementById('llmStatusBadge');
+            const modelEl = document.getElementById('llmModel');
+            const speedEl = document.getElementById('llmSpeed');
+            const tokensEl = document.getElementById('llmTokens');
+            const promptEl = document.getElementById('llmPrompt');
+            const slotsEl = document.getElementById('llmSlots');
+            const progressFill = document.getElementById('llmProgressFill');
+
+            // Handle null/undefined monitor
+            if (!monitor) {
+                statusBadge.className = 'llm-status-badge offline';
+                statusBadge.textContent = 'OFFLINE';
+                modelEl.textContent = '—';
+                speedEl.textContent = '— tok/s';
+                tokensEl.textContent = '—';
+                promptEl.textContent = '— tok/s';
+                slotsEl.textContent = '—';
+                progressFill.style.width = '0%';
+                return;
+            }
+
+            // Status badge
+            const status = (monitor.status || 'offline').toLowerCase();
+            const statusText = status.charAt(0).toUpperCase() + status.slice(1);
+            statusBadge.className = 'llm-status-badge ' + status;
+            statusBadge.textContent = statusText;
+
+            // Model name (truncate if long)
+            const model = monitor.model || '—';
+            modelEl.textContent = model.length > 20 ? model.slice(0, 17) + '...' : model;
+            modelEl.title = model;
+
+            // Generation speed
+            speedEl.textContent = monitor.speed_gen !== undefined ? monitor.speed_gen.toFixed(1) + ' tok/s' : '— tok/s';
+
+            // Tokens progress
+            const tokPred = monitor.tok_pred !== undefined ? monitor.tok_pred : 0;
+            const nPredict = monitor.n_predict !== undefined ? monitor.n_predict : 0;
+            tokensEl.textContent = tokPred + ' / ' + nPredict;
+
+            // Progress bar
+            if (nPredict > 0) {
+                const progress = (tokPred / nPredict) * 100;
+                progressFill.style.width = progress + '%';
+                const percent = Math.round(progress);
+                if (percent > 5) {
+                    progressFill.textContent = percent + '%';
+                } else {
+                    progressFill.textContent = '';
+                }
+            } else {
+                progressFill.style.width = '0%';
+                progressFill.textContent = '';
+            }
+
+            // Prompt processing speed
+            promptEl.textContent = monitor.speed_pp !== undefined ? monitor.speed_pp.toFixed(0) + ' tok/s PP' : '— tok/s PP';
+
+            // Slots (busy/total)
+            const busySlots = monitor.busy_slots !== undefined ? monitor.busy_slots : 0;
+            const totalSlots = monitor.total_slots !== undefined ? monitor.total_slots : 1;
+            slotsEl.textContent = busySlots + '/' + totalSlots;
         }
 
         // Speed chart
@@ -1475,7 +1677,7 @@
 
         // Update topbar clock
         setInterval(() => {
-            if (state.running) {
+            if (state.running && state.start_time) {
                 const elapsed = Math.floor((Date.now() - state.start_time.getTime()) / 1000);
                 document.getElementById('timeValue').textContent = formatTime(elapsed);
             }

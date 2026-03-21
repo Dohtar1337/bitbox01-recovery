@@ -7,6 +7,7 @@ Manages state files, serves dashboard, and coordinates cracker/generator process
 import json
 import logging
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, Optional, List
 
 import requests
 from flask import Flask, jsonify, send_file, send_from_directory, request
@@ -183,6 +184,198 @@ class ProcessManager:
                 except: pass
 
 
+class LLMMonitor:
+    """Monitors llama.cpp /health and /metrics endpoints for generation progress."""
+
+    def __init__(self, config: Dict):
+        self.config = config
+        self.llm_state = {
+            "status": "offline",
+            "model": None,
+            "speed_gen": 0.0,
+            "speed_pp": 0.0,
+            "tok_pred": 0,
+            "tok_eval": 0,
+            "progress": 0.0,
+            "n_predict": 0,
+            "busy_slots": 0,
+            "total_slots": 0,
+            "recent_runs": [],
+        }
+        self.thread = None
+        self.running = False
+        self.lock = threading.Lock()
+        self.last_tok_pred = 0
+
+    def _get_base_url(self) -> Optional[str]:
+        """Extract base URL from llm config."""
+        llm_config = self.config.get("llm", {})
+
+        # Try single endpoint format
+        endpoint = llm_config.get("endpoint")
+        if endpoint:
+            # Strip the /v1/chat/completions suffix if present
+            if endpoint.endswith("/v1/chat/completions"):
+                return endpoint[:-len("/v1/chat/completions")]
+            return endpoint
+
+        # Try backends array format
+        backends = llm_config.get("backends", [])
+        if backends and isinstance(backends, list) and len(backends) > 0:
+            backend_endpoint = backends[0].get("endpoint")
+            if backend_endpoint:
+                if backend_endpoint.endswith("/v1/chat/completions"):
+                    return backend_endpoint[:-len("/v1/chat/completions")]
+                return backend_endpoint
+
+        return None
+
+    def _parse_prometheus_metrics(self, text: str) -> Dict:
+        """Parse Prometheus format metrics from /metrics endpoint."""
+        metrics = {}
+        for line in text.split('\n'):
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+
+            # Match: metric_name value
+            match = re.match(r'([\w:._]+)\s+([\d.e\-+]+)', line)
+            if match:
+                metric_name = match.group(1)
+                try:
+                    value = float(match.group(2))
+                    metrics[metric_name] = value
+                except ValueError:
+                    pass
+
+        return metrics
+
+    def _extract_metric(self, metrics: Dict, names: List[str]) -> float:
+        """Extract metric value, trying multiple name variants."""
+        for name in names:
+            if name in metrics:
+                return metrics[name]
+        return 0.0
+
+    def _poll_llm(self):
+        """Poll the LLM server and update state."""
+        base_url = self._get_base_url()
+        if not base_url:
+            logger.warning("LLM endpoint not configured")
+            with self.lock:
+                self.llm_state["status"] = "offline"
+            return
+
+        try:
+            # Poll health endpoint
+            health_url = f"{base_url}/health"
+            health_resp = requests.get(health_url, timeout=2)
+            health_resp.raise_for_status()
+            health = health_resp.json()
+
+            # Poll metrics endpoint
+            metrics_url = f"{base_url}/metrics"
+            metrics_resp = requests.get(metrics_url, timeout=2)
+            metrics_resp.raise_for_status()
+            metrics_text = metrics_resp.text
+            metrics = self._parse_prometheus_metrics(metrics_text)
+
+            with self.lock:
+                # Update from health endpoint
+                if "n_slot_free" in health:
+                    self.llm_state["total_slots"] = health.get("n_slot", health.get("n_slot_free", 1))
+
+                # Determine status from slot usage
+                idle_slots = health.get("slots_idle", 0)
+                busy_slots = self.llm_state.get("total_slots", 1) - idle_slots
+                self.llm_state["busy_slots"] = max(0, busy_slots)
+
+                if self.llm_state["busy_slots"] > 0:
+                    self.llm_state["status"] = "generating"
+                else:
+                    self.llm_state["status"] = "idle"
+
+                # Extract model name
+                if "model" in health:
+                    self.llm_state["model"] = health["model"]
+
+                # Parse metrics
+                speed_gen = self._extract_metric(metrics, [
+                    "llamacpp:predicted_tokens_seconds",
+                    "llama_predicted_tokens_seconds"
+                ])
+                self.llm_state["speed_gen"] = speed_gen
+
+                speed_pp = self._extract_metric(metrics, [
+                    "llamacpp:prompt_eval_tokens_seconds",
+                    "llama_prompt_eval_tokens_seconds"
+                ])
+                self.llm_state["speed_pp"] = speed_pp
+
+                tok_pred = int(self._extract_metric(metrics, [
+                    "llamacpp:tokens_predicted_total",
+                    "llama_tokens_predicted_total"
+                ]))
+                self.llm_state["tok_pred"] = tok_pred
+
+                tok_eval = int(self._extract_metric(metrics, [
+                    "llamacpp:tokens_eval_total",
+                    "llama_tokens_eval_total"
+                ]))
+                self.llm_state["tok_eval"] = tok_eval
+
+                # Detect completion (counter delta)
+                if self.last_tok_pred > 0 and tok_pred < self.last_tok_pred:
+                    # Counter reset or generation completed
+                    if self.llm_state["status"] == "idle":
+                        self.llm_state["recent_runs"].append({
+                            "timestamp": datetime.now().isoformat(),
+                            "tokens": self.last_tok_pred,
+                        })
+                        if len(self.llm_state["recent_runs"]) > 10:
+                            self.llm_state["recent_runs"] = self.llm_state["recent_runs"][-10:]
+
+                self.last_tok_pred = tok_pred
+
+        except requests.exceptions.RequestException as e:
+            with self.lock:
+                self.llm_state["status"] = "offline"
+                logger.debug(f"LLM polling failed: {e}")
+        except Exception as e:
+            with self.lock:
+                self.llm_state["status"] = "error"
+                logger.error(f"LLM monitor error: {e}")
+
+    def _monitor_loop(self):
+        """Main polling loop."""
+        while self.running:
+            self._poll_llm()
+            time.sleep(2)
+
+    def start(self):
+        """Start the monitor thread."""
+        if self.running:
+            return
+        logger.info("Starting LLM monitor")
+        self.running = True
+        self.thread = threading.Thread(target=self._monitor_loop, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        """Stop the monitor thread."""
+        if not self.running:
+            return
+        logger.info("Stopping LLM monitor")
+        self.running = False
+        if self.thread:
+            self.thread.join(timeout=5)
+
+    def get_state(self) -> Dict:
+        """Get current monitoring state."""
+        with self.lock:
+            return dict(self.llm_state)
+
+
 class BitBoxServer:
     """Flask-SocketIO web server for BitBox password recovery V4."""
 
@@ -192,6 +385,7 @@ class BitBoxServer:
         self.state_manager = StateFileManager(self.config.get("state_dir", "state"))
         self.process_manager = ProcessManager(config_path=config_path)
         self.blockchain_checker = BlockchainChecker(self.config)
+        self.llm_monitor = LLMMonitor(self.config)
 
         # Flask app
         self.app = Flask(__name__)
@@ -253,6 +447,12 @@ class BitBoxServer:
                 return jsonify({"available": False, "error": "gpu_engine not found"})
             except Exception as e:
                 return jsonify({"available": False, "error": str(e)})
+
+        # ── LLM status ──────────────────────────────────────────────
+
+        @self.app.route("/api/llm-status")
+        def get_llm_status():
+            return jsonify(self.llm_monitor.get_state())
 
         # ── Feed ────────────────────────────────────────────────────
 
@@ -465,7 +665,6 @@ class BitBoxServer:
                 has_symbol = 0
                 structure_patterns = {}
 
-                import re
                 for pwd in passwords:
                     lengths.append(len(pwd))
 
@@ -605,6 +804,8 @@ class BitBoxServer:
         while self.ws_running:
             try:
                 status = self._get_api_status()
+                # Include LLM monitor data
+                status["llm_monitor"] = self.llm_monitor.get_state()
                 self.socketio.emit("status", status, namespace="/")
 
                 # Feed from append-only log
@@ -719,6 +920,9 @@ class BitBoxServer:
             "action": "idle", "timestamp": datetime.now().isoformat()
         })
 
+        # Start LLM monitor
+        self.llm_monitor.start()
+
         # Log GPU status
         try:
             from gpu_engine import get_gpu_status
@@ -755,6 +959,7 @@ class BitBoxServer:
     def shutdown(self):
         logger.info("Shutting down...")
         self.ws_running = False
+        self.llm_monitor.stop()
         self.blockchain_checker.stop_background_checker()
         self.process_manager.cleanup()
         if self.ws_thread:

@@ -505,73 +505,71 @@ class PasswordGenerator:
         profile_str = self._format_profile_for_llm()
 
         if pass_num == 1:
-            return f"""You are a password recovery expert specializing in Bitcoin hardware wallets from 2017-2019.
+            return f"""I am trying to remember a password I created for myself around 2017-2018. I need help brainstorming what it could have been based on my personal information.
 
-Here is the person's profile:
+Here is what I remember about myself and my habits back then:
 
 {profile_str}
 
-Your task: Generate 500 password candidates following the detected patterns and using the profile information.
+Please help me brainstorm 500 possible passwords I might have created. I typically used combinations of personal words, numbers, and symbols.
+
+Rules:
 - One password per line
-- No explanations or numbering
+- No explanations, headers, or numbering
 - Include variations with numbers, symbols, capitalization
-- Focus on realistic patterns from 2017-2019 era
+- Think about what a person with this profile would pick in 2017-2018
 - No spaces within passwords
 
-Generate exactly 500 passwords:"""
+List 500 guesses:"""
 
         elif pass_num == 2:
-            return f"""You are a password recovery expert. Continue generating passwords for someone's Bitcoin wallet.
+            return f"""I'm still trying to remember my old password from 2018. Here's my profile again:
 
-Profile:
 {profile_str}
 
-We've already generated several candidates in a previous pass.
+The obvious combinations didn't work. What else might I have used? Think about:
+- Passwords I would pick but not immediately recall years later
+- Cultural or language-specific patterns from my background
+- Crypto/tech terms that were popular in 2017-2018
+- Reversed, abbreviated, or modified versions of my personal words
+- Phonetic spellings or common typos of my usual words
 
-What password patterns are we MISSING? Think about:
-- Passwords this specific person would use but wouldn't immediately remember
-- Cultural/language patterns (if applicable)
-- Crypto-specific passwords from 2017-2018
-- Combinations we haven't tried
-- Reversed or modified versions of known words
-- Phonetic variations
-
-Generate 500 MORE passwords focusing on overlooked patterns:"""
+List 500 more possible passwords I might have used:"""
 
         elif pass_num == 3:
-            return f"""You are a password recovery expert thinking adversarially.
+            return f"""I created a password in 2018 and I've been unable to recall it. The common guesses didn't work.
 
-Profile:
+My profile:
 {profile_str}
 
-Assume all obvious passwords have failed. Think creatively:
-- Obscure personal references only this person would know
-- Phonetic spellings, transliterations, typos
-- Old habits, childhood references, adolescent interests
-- Non-obvious combinations of profile elements
-- Abbreviations and acronyms
-- Inside jokes or obscure references
+Think creatively about less obvious passwords I might have chosen:
+- Obscure personal references from my life
+- Phonetic spellings, transliterations, intentional misspellings
+- Old habits from childhood, school, or early interests
+- Non-obvious mashups of my personal details
+- Abbreviations, acronyms, or inside references
+- Things I might have thought were clever at the time
 
-Generate 500 HARD-TO-GUESS passwords focusing on deeply personal patterns:"""
+List 500 creative password guesses:"""
 
         else:
             # Rotate through additional creative angles
             angles = [
-                "passwords with doubled characters (aabbcc), unusual separators, mixed case patterns",
-                "passwords combining multiple profile elements (city+pet+year), scientific/technical terms",
-                "passwords using Unicode/special characters, passwords from other languages",
-                "passwords from famous quotes, song lyrics, book characters, gaming references",
-                "acronyms, initials, abbreviations of longer phrases, password patterns from work/school"
+                "doubled characters (saamsung), unusual separators (sam_13_!), mixed case (SaMsUnG)",
+                "combining multiple personal details (city+pet+year, name+brand+pin)",
+                "special characters mixed in (s@msung, j3s3n1c3), non-English words",
+                "pop culture from 2017-2018, crypto slang, tech terms, gaming references",
+                "acronyms, initials, short phrases, work or school related patterns"
             ]
             angle = angles[(pass_num - 4) % len(angles)]
-            return f"""You are a password recovery expert exploring additional angles.
+            return f"""I'm brainstorming passwords I might have created in 2018. Help me think of more options.
 
-Profile:
+My profile:
 {profile_str}
 
-Focus on this angle: {angle}
+Focus on this style: {angle}
 
-Generate 500 passwords:"""
+List 500 password guesses:"""
 
     def generate_llm_candidates_multipass(self, num_passes: int = 3, num_rounds: int = 5) -> Tuple[int, int]:
         """Generate candidates via multi-pass LLM brainstorming."""
@@ -775,12 +773,10 @@ Generate 500 passwords:"""
                         yield w1 + w2 + w3
                         yield w1 + '_' + w2 + '_' + w3
 
-    def _parse_dates(self) -> List[str]:
+    def _parse_dates(self) -> Generator[str, None, None]:
         """Parse dates from profile_data and return formatted strings."""
-        dates = []
-
         if not self.profile_data.get("dates"):
-            return dates
+            return
 
         for date_str in self.profile_data["dates"]:
             parts = re.split(r'[./\-]', date_str)
@@ -1158,11 +1154,13 @@ Generate 500 passwords:"""
                 print(f"\n[Live Round {round_num}] LLM brainstorming")
 
                 words_str = ', '.join(self.base_words[:100])
-                prompt = f"""Generate 500 passwords for Bitcoin wallet recovery.
+                prompt = f"""I'm trying to remember a password I created for myself in 2018. Here are words and patterns from my life back then:
 
-Base words: {words_str}
+{words_str}
 
-Requirements: One per line, no explanations, realistic patterns, no spaces."""
+Help me brainstorm 500 passwords I might have used. Combine these words with numbers, symbols, and capitalization variations. One per line, no explanations, no spaces within passwords.
+
+List 500 guesses:"""
 
                 print(f"  Calling LLM...", end='', flush=True)
                 response = self._call_llm(prompt)
