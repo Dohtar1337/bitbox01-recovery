@@ -27,9 +27,11 @@ from blockchain import BlockchainChecker
 
 # Logging setup
 logging.basicConfig(
-    level=logging.DEBUG,
+    level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+logging.getLogger("urllib3").setLevel(logging.WARNING)
+logging.getLogger("geventwebsocket").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 

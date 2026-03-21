@@ -936,7 +936,7 @@
         <!-- Tab System -->
         <div class="tab-bar">
             <button class="tab-button active" onclick="switchTab('dashboard')">DASHBOARD</button>
-            <button class="tab-button" onclick="switchTab('profile')">PROFILE</button>
+            <button class="tab-button" onclick="switchTab('profile')">AI PASS GENERATOR</button>
         </div>
 
         <!-- Dashboard Tab Content -->
@@ -964,40 +964,6 @@
                 <div class="chart-section">
                     <div class="chart-title">SPEED (30s)</div>
                     <canvas id="speedChart"></canvas>
-                </div>
-
-                <!-- LLM Status -->
-                <div class="llm-status">
-                    <div class="llm-status-title">LLM STATUS</div>
-                    <div class="llm-status-item">
-                        <span class="llm-status-label">Status:</span>
-                        <span class="llm-status-badge offline" id="llmStatusBadge">OFFLINE</span>
-                    </div>
-                    <div class="llm-status-item">
-                        <span class="llm-status-label">Model:</span>
-                        <span class="llm-status-value" id="llmModel">—</span>
-                    </div>
-                    <div class="llm-status-item">
-                        <span class="llm-status-label">Speed:</span>
-                        <span class="llm-status-value" id="llmSpeed">— tok/s</span>
-                    </div>
-                    <div class="llm-status-item">
-                        <span class="llm-status-label">Tokens:</span>
-                        <span class="llm-status-value" id="llmTokens">—</span>
-                    </div>
-                    <div style="margin-bottom: 8px;">
-                        <div class="llm-progress-bar">
-                            <div class="llm-progress-fill" id="llmProgressFill" style="width: 0%"></div>
-                        </div>
-                    </div>
-                    <div class="llm-status-item">
-                        <span class="llm-status-label">Prompt:</span>
-                        <span class="llm-status-value" id="llmPrompt">— tok/s</span>
-                    </div>
-                    <div class="llm-status-item">
-                        <span class="llm-status-label">Slots:</span>
-                        <span class="llm-status-value" id="llmSlots">—</span>
-                    </div>
                 </div>
 
                 <!-- GPU Info -->
@@ -1084,6 +1050,40 @@
 
         <!-- Profile Tab Content -->
         <div id="profile-tab" class="tab-content">
+            <!-- LLM Status -->
+            <div class="llm-status">
+                <div class="llm-status-title">LLM STATUS</div>
+                <div class="llm-status-item">
+                    <span class="llm-status-label">Status:</span>
+                    <span class="llm-status-badge offline" id="llmStatusBadge">OFFLINE</span>
+                </div>
+                <div class="llm-status-item">
+                    <span class="llm-status-label">Model:</span>
+                    <span class="llm-status-value" id="llmModel">—</span>
+                </div>
+                <div class="llm-status-item">
+                    <span class="llm-status-label">Speed:</span>
+                    <span class="llm-status-value" id="llmSpeed">— tok/s</span>
+                </div>
+                <div class="llm-status-item">
+                    <span class="llm-status-label">Tokens:</span>
+                    <span class="llm-status-value" id="llmTokens">—</span>
+                </div>
+                <div style="margin-bottom: 8px;">
+                    <div class="llm-progress-bar">
+                        <div class="llm-progress-fill" id="llmProgressFill" style="width: 0%"></div>
+                    </div>
+                </div>
+                <div class="llm-status-item">
+                    <span class="llm-status-label">Prompt:</span>
+                    <span class="llm-status-value" id="llmPrompt">— tok/s</span>
+                </div>
+                <div class="llm-status-item">
+                    <span class="llm-status-label">Slots:</span>
+                    <span class="llm-status-value" id="llmSlots">—</span>
+                </div>
+            </div>
+
             <div class="profile-section">
                 <div class="profile-header">
                     <div class="profile-title">PASSWORD PROFILE</div>
