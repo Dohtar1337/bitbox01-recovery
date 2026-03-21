@@ -979,7 +979,7 @@ CRITICAL FORMAT RULES:
 
     def _symbol_suffixes(self, word: str) -> Generator[str, None, None]:
         """Generate candidates with symbol suffixes."""
-        symbols = ['!', '!!', '?', '#', '@', '$', '*', '.', '_', '!@', '!@#', '!1', '1!', '!A', 'A!']
+        symbols = ['!', '!!', '?', '#', '@', '$', '*', '.', '_', '!@', '!@#', '!1', '1!', '!A', 'A!', '!a', 'a!', 'A', 'a']
         for sym in symbols:
             yield word + sym
 
@@ -1039,6 +1039,32 @@ CRITICAL FORMAT RULES:
         for prefix in prefixes:
             for suffix in suffixes:
                 yield prefix + word + suffix
+
+    def _suffix_combo(self, word: str) -> Generator[str, None, None]:
+        """Generate candidates with number suffix + symbol suffix combinations.
+        Covers patterns like Samsung123!, Samsung123!A, Samsung1A, etc."""
+        numbers = [
+            '1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
+            '12', '13', '17', '123', '1234', '12345', '123456789',
+            '321', '4321', '54321', '13254', '13524', '134',
+            '59', '5959', '2907',
+        ]
+        symbols = ['!', '!!', '@', '#', '$', '?', '!A', 'A!', '!a', 'a!',
+                   '!@', '!@#', '!1', '1!']
+        letters = ['A', 'a']
+        for num in numbers:
+            for sym in symbols:
+                yield word + num + sym       # Samsung123!A
+                yield word + sym + num       # Samsung!A123
+            for let in letters:
+                yield word + num + let       # Samsung1A
+                yield word + let + num       # SamsungA1
+            for sym in ['!', '@', '#', '$', '?']:
+                for let in letters:
+                    yield word + num + sym + let   # Samsung123!A
+                    yield word + num + let + sym   # Samsung123A!
+                    yield word + sym + num + let   # Samsung!123A
+                    yield word + let + num + sym   # SamsungA123!
 
     def _three_word_combinations(self, words: List[str]) -> Generator[str, None, None]:
         """Generate three-word combinations for short words."""
@@ -1178,6 +1204,12 @@ CRITICAL FORMAT RULES:
             for variant in self._prefix_suffix_combo(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "prefix_suffix_combo"
+
+        # 12b. Suffix combo: number+symbol chaining (e.g., Samsung123!, Samsung1A)
+        for word in priority_words + other_words:
+            for variant in self._suffix_combo(word):
+                if self._is_valid_password(variant) and self._add_to_seen(variant):
+                    yield variant, "suffix_combo"
 
         # 13. Date suffixes
         for word in priority_words if priority_words else other_words:
