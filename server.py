@@ -338,6 +338,184 @@ class BitBoxServer:
                 self._send_telegram_message("Password generator started")
             return jsonify({"status": "generator_started"})
 
+        # ── Profile ─────────────────────────────────────────────────
+
+        @self.app.route("/api/profile", methods=["GET"])
+        def get_profile():
+            try:
+                profile_path = Path("profile.txt")
+                sections = {
+                    "passwords": [],
+                    "names": [],
+                    "dates": [],
+                    "cities": [],
+                    "brands": [],
+                    "hobbies": [],
+                    "pets": [],
+                    "other": []
+                }
+                raw_text = ""
+
+                if profile_path.exists():
+                    with open(profile_path, 'r', encoding='utf-8') as f:
+                        raw_text = f.read()
+
+                    # Parse sections
+                    current_section = None
+                    for line in raw_text.split('\n'):
+                        line = line.strip()
+                        if line.startswith('[') and line.endswith(']'):
+                            current_section = line[1:-1].lower()
+                            if current_section not in sections:
+                                sections[current_section] = []
+                        elif line and current_section and current_section in sections:
+                            sections[current_section].append(line)
+
+                return jsonify({
+                    "sections": sections,
+                    "raw": raw_text
+                })
+            except Exception as e:
+                logger.error(f"Failed to read profile: {e}")
+                return jsonify({
+                    "sections": {"passwords": [], "names": [], "dates": [], "cities": [], "brands": [], "hobbies": [], "pets": [], "other": []},
+                    "raw": ""
+                })
+
+        @self.app.route("/api/profile", methods=["POST"])
+        def post_profile():
+            try:
+                data = request.get_json() or {}
+                profile_path = Path("profile.txt")
+
+                # Check if we got sections or raw text
+                if "sections" in data:
+                    # Convert sections to text format
+                    lines = []
+                    sections = data.get("sections", {})
+                    for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "other"]:
+                        if section_name in sections and sections[section_name]:
+                            lines.append(f"[{section_name}]")
+                            for item in sections[section_name]:
+                                lines.append(str(item))
+                            lines.append("")
+                    content = '\n'.join(lines)
+                elif "raw" in data:
+                    # Use raw text as-is
+                    content = data.get("raw", "")
+                else:
+                    return jsonify({"error": "No sections or raw data provided"}), 400
+
+                # Write to file
+                with open(profile_path, 'w', encoding='utf-8') as f:
+                    f.write(content)
+
+                # Count unique words
+                all_words = set()
+                for line in content.split('\n'):
+                    if line and not line.startswith('['):
+                        words = line.split()
+                        all_words.update(words)
+
+                word_count = len(all_words)
+
+                logger.info(f"Profile saved: {word_count} unique words")
+                return jsonify({"status": "ok", "word_count": word_count})
+
+            except Exception as e:
+                logger.error(f"Failed to save profile: {e}")
+                return jsonify({"error": str(e)}), 500
+
+        @self.app.route("/api/profile/patterns", methods=["GET"])
+        def get_profile_patterns():
+            try:
+                profile_path = Path("profile.txt")
+                if not profile_path.exists():
+                    return jsonify({
+                        "count": 0,
+                        "avg_length": 0,
+                        "patterns": [],
+                        "char_classes": {}
+                    })
+
+                # Parse profile and extract passwords section
+                passwords = []
+                current_section = None
+                with open(profile_path, 'r', encoding='utf-8') as f:
+                    for line in f:
+                        line = line.strip()
+                        if line.startswith('[') and line.endswith(']'):
+                            current_section = line[1:-1].lower()
+                        elif line and current_section == "passwords":
+                            passwords.append(line)
+
+                if not passwords:
+                    return jsonify({
+                        "count": 0,
+                        "avg_length": 0,
+                        "patterns": [],
+                        "char_classes": {}
+                    })
+
+                # Analyze passwords
+                lengths = []
+                has_upper = 0
+                has_lower = 0
+                has_digit = 0
+                has_symbol = 0
+                structure_patterns = {}
+
+                import re
+                for pwd in passwords:
+                    lengths.append(len(pwd))
+
+                    # Check character classes
+                    if re.search(r'[A-Z]', pwd):
+                        has_upper += 1
+                    if re.search(r'[a-z]', pwd):
+                        has_lower += 1
+                    if re.search(r'\d', pwd):
+                        has_digit += 1
+                    if re.search(r'[!@#$%^&*()_+\-=\[\]{};\':"\\|,.<>/?]', pwd):
+                        has_symbol += 1
+
+                    # Detect structure pattern
+                    structure = ""
+                    if re.search(r'[A-Z]', pwd):
+                        structure += "Upper"
+                    if re.search(r'[a-z]', pwd):
+                        structure += "Lower"
+                    if re.search(r'\d', pwd):
+                        structure += "Digit"
+                    if re.search(r'[!@#$%^&*()_+\-=\[\]{};\':"\\|,.<>/?]', pwd):
+                        structure += "Symbol"
+
+                    if structure:
+                        structure_patterns[structure] = structure_patterns.get(structure, 0) + 1
+
+                # Sort patterns by frequency
+                sorted_patterns = sorted(structure_patterns.items(), key=lambda x: x[1], reverse=True)
+                top_patterns = [p[0] for p in sorted_patterns]
+
+                count = len(passwords)
+                avg_length = sum(lengths) / count if count > 0 else 0
+
+                return jsonify({
+                    "count": count,
+                    "avg_length": avg_length,
+                    "patterns": top_patterns,
+                    "char_classes": {
+                        "has_upper": round(has_upper * 100 / count) if count > 0 else 0,
+                        "has_lower": round(has_lower * 100 / count) if count > 0 else 0,
+                        "has_digit": round(has_digit * 100 / count) if count > 0 else 0,
+                        "has_symbol": round(has_symbol * 100 / count) if count > 0 else 0,
+                    }
+                })
+
+            except Exception as e:
+                logger.error(f"Failed to analyze patterns: {e}")
+                return jsonify({"error": str(e)}), 500
+
         # ── Export ──────────────────────────────────────────────────
 
         @self.app.route("/api/export")

@@ -538,6 +538,197 @@
             50% { opacity: 0.95; transform: scale(1.02); }
         }
 
+        /* Tab System */
+        .tab-bar {
+            display: flex;
+            gap: 5px;
+            margin-bottom: 15px;
+        }
+
+        .tab-button {
+            padding: 8px 16px;
+            background-color: #003300;
+            border: 1px solid #00ff00;
+            color: #00ff00;
+            cursor: pointer;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 11px;
+            font-weight: bold;
+            border-radius: 2px;
+            transition: all 0.2s;
+        }
+
+        .tab-button:hover {
+            background-color: #005500;
+        }
+
+        .tab-button.active {
+            background-color: #00ff00;
+            color: #000;
+        }
+
+        .tab-button:active {
+            transform: scale(0.98);
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Profile Tab Styles */
+        .profile-section {
+            background-color: #1a1a1a;
+            border: 1px solid #00ff00;
+            border-radius: 3px;
+            padding: 15px;
+        }
+
+        .profile-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .profile-title {
+            color: #00ff00;
+            font-weight: bold;
+            font-size: 12px;
+        }
+
+        .mode-toggle {
+            display: flex;
+            gap: 5px;
+        }
+
+        .mode-toggle-btn {
+            padding: 6px 12px;
+            background-color: #003300;
+            border: 1px solid #00ff00;
+            color: #00ff00;
+            cursor: pointer;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 10px;
+            font-weight: bold;
+            border-radius: 2px;
+            transition: all 0.2s;
+        }
+
+        .mode-toggle-btn:hover {
+            background-color: #005500;
+        }
+
+        .mode-toggle-btn.active {
+            background-color: #00ff00;
+            color: #000;
+        }
+
+        .profile-form {
+            margin-bottom: 20px;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        .form-label {
+            display: block;
+            color: #888;
+            font-weight: bold;
+            font-size: 11px;
+            margin-bottom: 5px;
+        }
+
+        .form-textarea {
+            width: 100%;
+            padding: 8px;
+            background-color: #0d0d0d;
+            border: 1px solid #00ff00;
+            color: #00ff00;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 11px;
+            border-radius: 2px;
+            resize: vertical;
+            box-sizing: border-box;
+        }
+
+        .form-textarea:focus {
+            outline: none;
+            box-shadow: 0 0 5px #00ff00;
+        }
+
+        .profile-buttons {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .profile-buttons button {
+            flex: 1;
+            padding: 10px 16px;
+        }
+
+        .profile-message {
+            padding: 10px;
+            border-radius: 2px;
+            margin-bottom: 15px;
+            text-align: center;
+            font-size: 11px;
+            display: none;
+        }
+
+        .profile-message.show {
+            display: block;
+        }
+
+        .profile-message.success {
+            background-color: #1a3a1a;
+            border: 1px solid #00ff00;
+            color: #00ff00;
+        }
+
+        .profile-message.error {
+            background-color: #3a1a1a;
+            border: 1px solid #ff4444;
+            color: #ff6666;
+        }
+
+        .patterns-section {
+            background-color: #0d0d0d;
+            border: 1px solid #333;
+            border-radius: 2px;
+            padding: 12px;
+        }
+
+        .patterns-title {
+            color: #00ff00;
+            font-weight: bold;
+            font-size: 11px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid #333;
+            padding-bottom: 8px;
+        }
+
+        .pattern-item {
+            margin-bottom: 8px;
+            font-size: 10px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .pattern-label {
+            color: #888;
+        }
+
+        .pattern-value {
+            color: #00ff00;
+            font-weight: bold;
+        }
+
         /* Empty State */
         .feed-empty {
             padding: 40px 20px;
@@ -638,8 +829,16 @@
             <button id="benchmarkBtn" onclick="runBenchmark()">⚙ BENCHMARK</button>
         </div>
 
-        <!-- Main Grid -->
-        <div class="main-grid">
+        <!-- Tab System -->
+        <div class="tab-bar">
+            <button class="tab-button active" onclick="switchTab('dashboard')">DASHBOARD</button>
+            <button class="tab-button" onclick="switchTab('profile')">PROFILE</button>
+        </div>
+
+        <!-- Dashboard Tab Content -->
+        <div id="dashboard-tab" class="tab-content active">
+            <!-- Main Grid -->
+            <div class="main-grid">
             <!-- Feed Section -->
             <div class="feed-section">
                 <div class="feed-header">
@@ -737,6 +936,82 @@
                         </div>
                         <div class="tier-bar">
                             <div class="tier-fill" id="tier3Fill" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+            </div>
+        </div>
+
+        <!-- Profile Tab Content -->
+        <div id="profile-tab" class="tab-content">
+            <div class="profile-section">
+                <div class="profile-header">
+                    <div class="profile-title">PASSWORD PROFILE</div>
+                    <div class="mode-toggle">
+                        <button class="mode-toggle-btn active" onclick="switchProfileMode('structured')">STRUCTURED</button>
+                        <button class="mode-toggle-btn" onclick="switchProfileMode('raw')">RAW</button>
+                    </div>
+                </div>
+
+                <div id="profileMessage" class="profile-message"></div>
+
+                <div class="profile-form">
+                    <!-- Structured Mode -->
+                    <div id="structured-mode" class="profile-mode active">
+                        <div class="form-group">
+                            <label class="form-label">Known Passwords</label>
+                            <textarea class="form-textarea" id="known-passwords" rows="3" placeholder="One per line (e.g., OldPass123!)"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Names</label>
+                            <textarea class="form-textarea" id="names" rows="3" placeholder="First names, nicknames, usernames"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Dates</label>
+                            <textarea class="form-textarea" id="dates" rows="3" placeholder="Important dates (e.g., 15.03.1990, 2018)"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Cities</label>
+                            <textarea class="form-textarea" id="cities" rows="3" placeholder="Cities you've lived in"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Brands</label>
+                            <textarea class="form-textarea" id="brands" rows="3" placeholder="Favorite brands, products, devices"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Hobbies</label>
+                            <textarea class="form-textarea" id="hobbies" rows="3" placeholder="Interests, activities, topics"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Pets</label>
+                            <textarea class="form-textarea" id="pets" rows="3" placeholder="Pet names"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Other</label>
+                            <textarea class="form-textarea" id="other" rows="3" placeholder="Anything else that might be in your password"></textarea>
+                        </div>
+                    </div>
+
+                    <!-- Raw Mode -->
+                    <div id="raw-mode" class="profile-mode" style="display: none;">
+                        <div class="form-group">
+                            <label class="form-label">RAW PROFILE TEXT</label>
+                            <textarea class="form-textarea" id="raw-text" rows="15" placeholder="[section]&#10;content&#10;&#10;[section2]&#10;content"></textarea>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="profile-buttons">
+                    <button onclick="saveProfile()">💾 SAVE PROFILE</button>
+                </div>
+
+                <div class="patterns-section">
+                    <div class="patterns-title">PASSWORD PATTERNS</div>
+                    <div id="patterns-content">
+                        <div class="pattern-item">
+                            <span class="pattern-label">No data loaded</span>
                         </div>
                     </div>
                 </div>
@@ -1196,6 +1471,151 @@
                 document.getElementById('timeValue').textContent = formatTime(elapsed);
             }
         }, 1000);
+
+        // Tab switching
+        function switchTab(tab) {
+            // Hide all tabs
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tab-button').forEach(el => el.classList.remove('active'));
+
+            // Show selected tab
+            document.getElementById(tab + '-tab').classList.add('active');
+            event.target.classList.add('active');
+
+            // Load profile data when switching to profile tab
+            if (tab === 'profile') {
+                loadProfile();
+                loadPatterns();
+            }
+        }
+
+        // Profile mode switching
+        function switchProfileMode(mode) {
+            // Hide all modes
+            document.querySelectorAll('.profile-mode').forEach(el => el.style.display = 'none');
+            document.querySelectorAll('.mode-toggle-btn').forEach(el => el.classList.remove('active'));
+
+            // Show selected mode
+            document.getElementById(mode + '-mode').style.display = 'block';
+            event.target.classList.add('active');
+        }
+
+        // Load profile from server
+        function loadProfile() {
+            fetch('/api/profile')
+                .then(r => r.json())
+                .then(data => {
+                    if (data.sections) {
+                        // Populate structured mode
+                        document.getElementById('known-passwords').value = (data.sections.passwords || []).join('\n');
+                        document.getElementById('names').value = (data.sections.names || []).join('\n');
+                        document.getElementById('dates').value = (data.sections.dates || []).join('\n');
+                        document.getElementById('cities').value = (data.sections.cities || []).join('\n');
+                        document.getElementById('brands').value = (data.sections.brands || []).join('\n');
+                        document.getElementById('hobbies').value = (data.sections.hobbies || []).join('\n');
+                        document.getElementById('pets').value = (data.sections.pets || []).join('\n');
+                        document.getElementById('other').value = (data.sections.other || []).join('\n');
+                    }
+                    if (data.raw) {
+                        document.getElementById('raw-text').value = data.raw;
+                    }
+                })
+                .catch(e => console.error('Failed to load profile:', e));
+        }
+
+        // Save profile to server
+        function saveProfile() {
+            const messageEl = document.getElementById('profileMessage');
+            messageEl.classList.remove('show', 'success', 'error');
+
+            // Determine which mode is active
+            const structuredMode = document.getElementById('structured-mode').style.display !== 'none';
+
+            let payload;
+            if (structuredMode) {
+                // Collect from structured mode
+                const sections = {
+                    passwords: document.getElementById('known-passwords').value.split('\n').filter(l => l.trim()),
+                    names: document.getElementById('names').value.split('\n').filter(l => l.trim()),
+                    dates: document.getElementById('dates').value.split('\n').filter(l => l.trim()),
+                    cities: document.getElementById('cities').value.split('\n').filter(l => l.trim()),
+                    brands: document.getElementById('brands').value.split('\n').filter(l => l.trim()),
+                    hobbies: document.getElementById('hobbies').value.split('\n').filter(l => l.trim()),
+                    pets: document.getElementById('pets').value.split('\n').filter(l => l.trim()),
+                    other: document.getElementById('other').value.split('\n').filter(l => l.trim()),
+                };
+                payload = { sections };
+            } else {
+                // Collect from raw mode
+                const raw = document.getElementById('raw-text').value;
+                payload = { raw };
+            }
+
+            fetch('/api/profile', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'ok') {
+                        messageEl.className = 'profile-message show success';
+                        messageEl.textContent = 'Profile saved! (' + data.word_count + ' unique words)';
+                        // Reload patterns after save
+                        setTimeout(() => loadPatterns(), 500);
+                    } else {
+                        messageEl.className = 'profile-message show error';
+                        messageEl.textContent = 'Error: ' + (data.error || 'Unknown error');
+                    }
+                    // Hide message after 3 seconds
+                    setTimeout(() => messageEl.classList.remove('show'), 3000);
+                })
+                .catch(e => {
+                    messageEl.className = 'profile-message show error';
+                    messageEl.textContent = 'Save failed: ' + e.message;
+                    setTimeout(() => messageEl.classList.remove('show'), 3000);
+                });
+        }
+
+        // Load password patterns
+        function loadPatterns() {
+            fetch('/api/profile/patterns')
+                .then(r => r.json())
+                .then(data => {
+                    const container = document.getElementById('patterns-content');
+                    if (!data.count || data.count === 0) {
+                        container.innerHTML = '<div class="pattern-item"><span class="pattern-label">No passwords loaded</span></div>';
+                        return;
+                    }
+
+                    let html = '';
+                    html += '<div class="pattern-item"><span class="pattern-label">Count:</span><span class="pattern-value">' + data.count + '</span></div>';
+                    if (data.avg_length !== undefined) {
+                        html += '<div class="pattern-item"><span class="pattern-label">Avg Length:</span><span class="pattern-value">' + data.avg_length.toFixed(1) + '</span></div>';
+                    }
+
+                    if (data.char_classes) {
+                        const cc = data.char_classes;
+                        if (cc.has_upper) html += '<div class="pattern-item"><span class="pattern-label">Has Uppercase:</span><span class="pattern-value">' + cc.has_upper + '%</span></div>';
+                        if (cc.has_lower) html += '<div class="pattern-item"><span class="pattern-label">Has Lowercase:</span><span class="pattern-value">' + cc.has_lower + '%</span></div>';
+                        if (cc.has_digit) html += '<div class="pattern-item"><span class="pattern-label">Has Numbers:</span><span class="pattern-value">' + cc.has_digit + '%</span></div>';
+                        if (cc.has_symbol) html += '<div class="pattern-item"><span class="pattern-label">Has Symbols:</span><span class="pattern-value">' + cc.has_symbol + '%</span></div>';
+                    }
+
+                    if (data.patterns && data.patterns.length > 0) {
+                        html += '<div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #333;"></div>';
+                        data.patterns.slice(0, 5).forEach(p => {
+                            html += '<div class="pattern-item"><span class="pattern-label">Pattern:</span><span class="pattern-value">' + escapeHtml(p) + '</span></div>';
+                        });
+                    }
+
+                    container.innerHTML = html;
+                })
+                .catch(e => {
+                    console.error('Failed to load patterns:', e);
+                    document.getElementById('patterns-content').innerHTML = '<div class="pattern-item"><span class="pattern-label">Error loading patterns</span></div>';
+                });
+        }
 
         // Initial render
         renderTopBar();

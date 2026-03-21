@@ -1,7 +1,16 @@
 #!/usr/bin/env python3
 """
-BitBox01 Password Generator - AI/LLM brainstorming + deterministic mutation engine.
-Generates password candidates for recovery attempts.
+BitBox01 Password Generator V5 - Enhanced with profile parsing, pattern analysis,
+multi-pass LLM reflection, expanded mutations, and flexible backends.
+
+Generates password candidates for recovery attempts with:
+- Structured profile parsing with auto-detection
+- Password pattern analysis from known passwords
+- Multi-pass LLM with brainstorm/reflection/adversarial angles
+- Expanded mutation engine with new techniques
+- Flexible LLM backend support with fallback chain
+- Scoring system for prioritization
+- Profile save/load API
 """
 
 import json
@@ -14,8 +23,187 @@ import itertools
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Generator, Set, List, Dict, Tuple
-from collections import deque
+from typing import Generator, Set, List, Dict, Tuple, Optional
+from collections import defaultdict
+
+
+class ProfileParser:
+    """Parse structured profile.txt with sections and auto-detection."""
+
+    @staticmethod
+    def parse(profile_path: str) -> Dict[str, List[str]]:
+        """
+        Parse profile.txt with sections like [passwords], [names], etc.
+        Auto-detects dates even if in wrong section.
+        Returns dict: {"passwords": [...], "names": [...], ...}
+        """
+        profile = {
+            "passwords": [],
+            "names": [],
+            "dates": [],
+            "cities": [],
+            "brands": [],
+            "hobbies": [],
+            "pets": [],
+            "other": []
+        }
+
+        profile_file = Path(profile_path)
+        if not profile_file.exists():
+            return profile
+
+        try:
+            with open(profile_file, 'r', encoding='utf-8', errors='ignore') as f:
+                current_section = "other"
+                for line in f:
+                    line = line.strip()
+
+                    # Skip blank lines and comments
+                    if not line or line.startswith('#'):
+                        continue
+
+                    # Check for section header
+                    if line.startswith('[') and line.endswith(']'):
+                        section_name = line[1:-1].lower()
+                        if section_name in profile:
+                            current_section = section_name
+                        continue
+
+                    # Auto-detect dates
+                    if ProfileParser._looks_like_date(line):
+                        profile["dates"].append(line)
+                    else:
+                        profile[current_section].append(line)
+
+        except Exception as e:
+            print(f"Warning: Could not read {profile_file}: {e}", file=sys.stderr)
+
+        # Deduplicate
+        for key in profile:
+            profile[key] = list(set(profile[key]))
+
+        return profile
+
+    @staticmethod
+    def _looks_like_date(text: str) -> bool:
+        """Check if text looks like a date (contains /, ., - with numbers)."""
+        # Basic pattern: digit, separator, digit, separator, digit
+        date_pattern = r'\d{1,4}[\./\-]\d{1,2}[\./\-]\d{1,4}'
+        return bool(re.search(date_pattern, text))
+
+    @staticmethod
+    def save(data: dict, path: str):
+        """
+        Save profile data to file.
+        Can accept dict with section arrays or raw text with [section] headers.
+        """
+        output_file = Path(path)
+        output_file.parent.mkdir(parents=True, exist_ok=True)
+
+        try:
+            with open(output_file, 'w', encoding='utf-8') as f:
+                # If data is a dict with sections, write as structured format
+                if isinstance(data, dict):
+                    for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "other"]:
+                        items = data.get(section_name, [])
+                        if items:
+                            f.write(f"[{section_name}]\n")
+                            for item in items:
+                                f.write(f"{item}\n")
+                            f.write("\n")
+                else:
+                    # Write raw text
+                    f.write(data)
+        except Exception as e:
+            print(f"Error saving profile: {e}", file=sys.stderr)
+
+
+class PasswordPatternAnalyzer:
+    """Analyze patterns from known passwords."""
+
+    @staticmethod
+    def analyze(passwords: List[str]) -> Dict:
+        """Extract patterns from known passwords."""
+        if not passwords:
+            return {
+                "lengths": [],
+                "avg_length": 0,
+                "capitalization_styles": {},
+                "has_numbers": 0,
+                "has_symbols": 0,
+                "symbol_frequency": {},
+                "number_positions": defaultdict(int),
+                "common_structures": []
+            }
+
+        patterns = {
+            "lengths": [len(p) for p in passwords],
+            "avg_length": sum(len(p) for p in passwords) / len(passwords),
+            "capitalization_styles": defaultdict(int),
+            "has_numbers": 0,
+            "has_symbols": 0,
+            "symbol_frequency": defaultdict(int),
+            "number_positions": defaultdict(int),
+            "common_structures": []
+        }
+
+        for pwd in passwords:
+            # Capitalization style
+            if pwd.isupper():
+                patterns["capitalization_styles"]["UPPER"] += 1
+            elif pwd[0].isupper() and pwd[1:].islower():
+                patterns["capitalization_styles"]["Capitalized"] += 1
+            elif pwd.islower():
+                patterns["capitalization_styles"]["lowercase"] += 1
+            else:
+                patterns["capitalization_styles"]["mixed"] += 1
+
+            # Number and symbol presence
+            if any(c.isdigit() for c in pwd):
+                patterns["has_numbers"] += 1
+            if any(c in "!@#$%^&*()_-=+[]{}|;:,.<>?" for c in pwd):
+                patterns["has_symbols"] += 1
+                for c in pwd:
+                    if c in "!@#$%^&*()_-=+[]{}|;:,.<>?":
+                        patterns["symbol_frequency"][c] += 1
+
+            # Number position
+            if any(c.isdigit() for c in pwd):
+                if pwd[0].isdigit():
+                    patterns["number_positions"]["prefix"] += 1
+                elif pwd[-1].isdigit():
+                    patterns["number_positions"]["suffix"] += 1
+                else:
+                    patterns["number_positions"]["middle"] += 1
+
+            # Common structures
+            struct = PasswordPatternAnalyzer._get_structure(pwd)
+            patterns["common_structures"].append(struct)
+
+        # Count most common structures
+        from collections import Counter
+        patterns["common_structures"] = Counter(patterns["common_structures"]).most_common(5)
+
+        return patterns
+
+    @staticmethod
+    def _get_structure(pwd: str) -> str:
+        """Get character class pattern."""
+        result = []
+        last_type = None
+        for c in pwd:
+            if c.isalpha():
+                current_type = "alpha"
+            elif c.isdigit():
+                current_type = "digit"
+            else:
+                current_type = "symbol"
+
+            if current_type != last_type:
+                result.append(current_type[0])
+                last_type = current_type
+
+        return ''.join(result)
 
 
 class PasswordGenerator:
@@ -30,7 +218,9 @@ class PasswordGenerator:
         self.password_length_max = self.config["password_length_max"]
         self.seen_passwords: Set[str] = set()
         self.base_words: List[str] = []
-        self.llm_config = self.config["llm"]
+        self.profile_data: Dict[str, List[str]] = {}
+        self.password_patterns: Dict = {}
+        self.llm_config = self.config.get("llm", {})
 
     def _load_config(self, config_path: str) -> Dict:
         """Load configuration from JSON file."""
@@ -45,32 +235,45 @@ class PasswordGenerator:
             sys.exit(1)
 
     def _load_base_words(self) -> List[str]:
-        """Load words from passwords.csv and personal_info.txt."""
+        """Load words from profile.txt (primary), fallback to passwords.csv and personal_info.txt."""
         words = []
 
-        # Load from passwords.csv
-        passwords_file = Path(self.config["passwords_csv"])
-        if passwords_file.exists():
-            try:
-                with open(passwords_file, 'r', encoding='utf-8', errors='ignore') as f:
-                    for line in f:
-                        line = line.strip()
-                        if line and not line.startswith('#'):
-                            words.append(line)
-            except Exception as e:
-                print(f"Warning: Could not read {passwords_file}: {e}", file=sys.stderr)
+        # Try to load from profile.txt
+        profile_path = self.config.get("profile_path", "profile.txt")
+        self.profile_data = ProfileParser.parse(profile_path)
 
-        # Load from personal_info.txt
-        personal_file = Path(self.config["personal_info"])
-        if personal_file.exists():
-            try:
-                with open(personal_file, 'r', encoding='utf-8', errors='ignore') as f:
-                    for line in f:
-                        line = line.strip()
-                        if line and not line.startswith('#'):
-                            words.append(line)
-            except Exception as e:
-                print(f"Warning: Could not read {personal_file}: {e}", file=sys.stderr)
+        # Collect all words from all sections
+        for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "other"]:
+            words.extend(self.profile_data.get(section_name, []))
+
+        # Analyze password patterns from known passwords
+        if self.profile_data.get("passwords"):
+            self.password_patterns = PasswordPatternAnalyzer.analyze(self.profile_data["passwords"])
+
+        # Fallback: Load from passwords.csv if profile didn't provide passwords
+        if not words or not self.profile_data.get("passwords"):
+            passwords_file = Path(self.config.get("passwords_csv", "passwords.csv"))
+            if passwords_file.exists():
+                try:
+                    with open(passwords_file, 'r', encoding='utf-8', errors='ignore') as f:
+                        for line in f:
+                            line = line.strip()
+                            if line and not line.startswith('#'):
+                                words.append(line)
+                except Exception as e:
+                    print(f"Warning: Could not read {passwords_file}: {e}", file=sys.stderr)
+
+            # Fallback: Load from personal_info.txt
+            personal_file = Path(self.config.get("personal_info", "personal_info.txt"))
+            if personal_file.exists():
+                try:
+                    with open(personal_file, 'r', encoding='utf-8', errors='ignore') as f:
+                        for line in f:
+                            line = line.strip()
+                            if line and not line.startswith('#'):
+                                words.append(line)
+                except Exception as e:
+                    print(f"Warning: Could not read {personal_file}: {e}", file=sys.stderr)
 
         # Deduplicate and return
         return list(set(words))
@@ -90,19 +293,45 @@ class PasswordGenerator:
         self.seen_passwords.add(pwd)
         return True
 
+    def _score_candidate(self, pwd: str) -> int:
+        """Score candidate based on how many signals it matches."""
+        score = 0
+
+        # +3 if matches detected password pattern
+        if self.password_patterns:
+            patterns = self.password_patterns
+            avg_len = patterns.get("avg_length", 0)
+            if abs(len(pwd) - avg_len) <= 3:
+                score += 3
+
+        # +2 if contains a word from profile
+        for section_words in self.profile_data.values():
+            for word in section_words:
+                if word.lower() in pwd.lower():
+                    score += 2
+                    break
+
+        # +1 if length is in range of known passwords
+        if self.password_patterns and self.password_patterns.get("lengths"):
+            min_len = min(self.password_patterns["lengths"])
+            max_len = max(self.password_patterns["lengths"])
+            if min_len <= len(pwd) <= max_len:
+                score += 1
+
+        # +1 for each profile category word it contains
+        for word in self.base_words[:20]:  # Check top 20 base words
+            if word.lower() in pwd.lower():
+                score += 1
+
+        return score
+
     # ============ LLM Phase ============
 
-    def _call_llm(self, prompt: str) -> str:
-        """Call LLM API (local first, fallback to OpenRouter)."""
-        response = self._call_local_llm(prompt)
-        if response is None:
-            response = self._call_openrouter_llm(prompt)
-        return response or ""
-
-    def _call_local_llm(self, prompt: str) -> str:
-        """Call local LLM endpoint."""
-        endpoint = self.llm_config.get("local_endpoint")
-        model = self.llm_config.get("local_model")
+    def _call_llm_backend(self, prompt: str, backend: Dict) -> Optional[str]:
+        """Call a specific LLM backend."""
+        backend_type = backend.get("type", "openrouter").lower()
+        endpoint = backend.get("endpoint")
+        model = backend.get("model")
 
         if not endpoint or not model:
             return None
@@ -112,25 +341,60 @@ class PasswordGenerator:
                 payload = {
                     "model": model,
                     "messages": [{"role": "user", "content": prompt}],
-                    "max_tokens": 8000,
-                    "temperature": 0.9,
+                    "max_tokens": self.llm_config.get("max_tokens", 8000),
+                    "temperature": self.llm_config.get("temperature", 0.9),
                     "stream": False
                 }
-                response = requests.post(endpoint, json=payload, timeout=300)
+
+                headers = {"Content-Type": "application/json"}
+                if backend.get("api_key"):
+                    headers["Authorization"] = f"Bearer {backend['api_key']}"
+
+                timeout = 300 if backend_type == "llamacpp" else 30
+                response = requests.post(endpoint, json=payload, headers=headers, timeout=timeout)
                 response.raise_for_status()
                 data = response.json()
                 return data["choices"][0]["message"]["content"]
+
             except requests.Timeout:
-                print(f"Local LLM timeout after 300s (attempt {attempt+1}/3)", file=sys.stderr)
+                print(f"  {backend_type} timeout (attempt {attempt+1}/3)", file=sys.stderr)
                 time.sleep(2 ** attempt)
             except Exception as e:
-                print(f"Local LLM error: {e} (attempt {attempt+1}/3)", file=sys.stderr)
+                print(f"  {backend_type} error: {e} (attempt {attempt+1}/3)", file=sys.stderr)
                 time.sleep(2 ** attempt)
 
         return None
 
-    def _call_openrouter_llm(self, prompt: str) -> str:
-        """Call OpenRouter API as fallback."""
+    def _call_llm(self, prompt: str) -> Optional[str]:
+        """Call LLM with fallback chain across multiple backends."""
+        # Support new multi-backend format
+        if "backends" in self.llm_config:
+            backends = self.llm_config["backends"]
+            for backend in backends:
+                response = self._call_llm_backend(prompt, backend)
+                if response:
+                    return response
+            return None
+
+        # Fallback: Support old flat config format
+        response = self._call_local_llm(prompt)
+        if response:
+            return response
+        return self._call_openrouter_llm(prompt)
+
+    def _call_local_llm(self, prompt: str) -> Optional[str]:
+        """Call local LLM endpoint (legacy support)."""
+        endpoint = self.llm_config.get("local_endpoint")
+        model = self.llm_config.get("local_model")
+
+        if not endpoint or not model:
+            return None
+
+        backend = {"type": "llamacpp", "endpoint": endpoint, "model": model}
+        return self._call_llm_backend(prompt, backend)
+
+    def _call_openrouter_llm(self, prompt: str) -> Optional[str]:
+        """Call OpenRouter API (legacy support)."""
         endpoint = self.llm_config.get("openrouter_endpoint")
         model = self.llm_config.get("openrouter_model")
         api_key = self.llm_config.get("openrouter_api_key")
@@ -138,31 +402,13 @@ class PasswordGenerator:
         if not endpoint or not model or not api_key:
             return None
 
-        for attempt in range(3):
-            try:
-                payload = {
-                    "model": model,
-                    "messages": [{"role": "user", "content": prompt}],
-                    "max_tokens": 8000,
-                    "temperature": 0.9,
-                    "stream": False
-                }
-                headers = {
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json"
-                }
-                response = requests.post(endpoint, json=payload, headers=headers, timeout=30)
-                response.raise_for_status()
-                data = response.json()
-                return data["choices"][0]["message"]["content"]
-            except requests.Timeout:
-                print(f"OpenRouter timeout (attempt {attempt+1}/3)", file=sys.stderr)
-                time.sleep(2 ** attempt)
-            except Exception as e:
-                print(f"OpenRouter error: {e} (attempt {attempt+1}/3)", file=sys.stderr)
-                time.sleep(2 ** attempt)
-
-        return None
+        backend = {
+            "type": "openrouter",
+            "endpoint": endpoint,
+            "model": model,
+            "api_key": api_key
+        }
+        return self._call_llm_backend(prompt, backend)
 
     def _parse_llm_response(self, response: str) -> List[str]:
         """Extract passwords from LLM response."""
@@ -196,82 +442,69 @@ class PasswordGenerator:
 
             raw_lines += 1
 
-            # Skip long explanatory text (real passwords are short)
+            # Skip long explanatory text
             if len(line) > 50:
                 continue
 
-            # Skip lines that are clearly explanations (contain spaces + common explanation words)
+            # Skip explanatory text
             if ' ' in line and any(x in line.lower() for x in ['here are', 'such as', 'for example', 'including', 'based on', 'focusing on']):
                 filtered_lines += 1
                 continue
 
-            # Remove any remaining whitespace (some LLMs add trailing spaces)
+            # Remove spaces
             line = line.replace(' ', '')
 
             if self._is_valid_password(line) and self._add_to_seen(line):
                 candidates.append(line)
 
         if raw_lines > 0 and len(candidates) == 0:
-            # Log first few lines for debugging
             preview = response[:500].replace('\n', '\\n')
             print(f"  [DEBUG] LLM returned {raw_lines} lines but 0 valid candidates. Preview: {preview}", file=sys.stderr)
 
         return candidates
 
-    def _get_llm_angle(self, round_num: int) -> Tuple[str, str]:
-        """Get prompt angle for LLM round."""
-        angles = [
-            ("word+number combinations, brand names with PINs, personal dates reformatted as suffixes",
-             "Round 1: Generate passwords focusing on word+number combinations, brand names with PINs, personal dates."),
+    def _format_profile_for_llm(self) -> str:
+        """Format profile data for LLM prompts."""
+        lines = []
 
-            ("keyboard patterns, shifted characters, common password patterns from that era, leetspeak variations",
-             "Round 2: Generate passwords with keyboard patterns, shifted characters, leetspeak variations."),
+        if self.profile_data.get("passwords"):
+            lines.append(f"KNOWN OLD PASSWORDS: {', '.join(self.profile_data['passwords'][:5])}")
+            if self.password_patterns:
+                patterns = self.password_patterns
+                lines.append(f"(Pattern analysis: avg length {patterns.get('avg_length', 0):.0f}, has_numbers {patterns.get('has_numbers', 0)}/{len(self.profile_data['passwords'])}, has_symbols {patterns.get('has_symbols', 0)}/{len(self.profile_data['passwords'])})")
 
-            ("phonetic misspellings, reversed words, concatenations of two base words, words with special character substitutions",
-             "Round 3: Generate passwords with phonetic misspellings, reversed words, word concatenations."),
+        if self.profile_data.get("names"):
+            lines.append(f"NAMES: {', '.join(self.profile_data['names'])}")
 
-            ("cultural references from 2017-2019, tech/crypto slang, gaming terms, European password patterns",
-             "Round 4: Generate passwords with cultural references, tech/crypto slang, gaming terms."),
-        ]
+        if self.profile_data.get("dates"):
+            lines.append(f"DATES: {', '.join(self.profile_data['dates'][:5])} (birth dates, wallet creation dates, etc.)")
 
-        if round_num - 1 < len(angles):
-            return angles[round_num - 1]
-        else:
-            # Dynamic angles for round 5+
-            creative_angles = [
-                "compound words with numbers, names+place combinations, hobby-related patterns",
-                "scientific terms mixed with numbers, academic password patterns, research-related words",
-                "musical references, band names, song titles with number variants",
-                "sports terms, team names, player names with stats and years",
-                "mythology references, historical figures, literary character names",
-            ]
-            idx = (round_num - 5) % len(creative_angles)
-            return (creative_angles[idx], f"Round {round_num}: Generate passwords focusing on {creative_angles[idx]}")
+        if self.profile_data.get("cities"):
+            lines.append(f"CITIES: {', '.join(self.profile_data['cities'])}")
 
-    def generate_llm_candidates(self, num_rounds: int = 5) -> Tuple[int, int]:
-        """Generate candidates via LLM brainstorming."""
-        self.base_words = self._load_base_words()
+        if self.profile_data.get("brands"):
+            lines.append(f"BRANDS: {', '.join(self.profile_data['brands'])}")
 
-        if not self.base_words:
-            print("Warning: No base words loaded from passwords.csv or personal_info.txt", file=sys.stderr)
-            return 0, 0
+        if self.profile_data.get("hobbies"):
+            lines.append(f"HOBBIES: {', '.join(self.profile_data['hobbies'])}")
 
-        words_str = ', '.join(self.base_words[:100])  # Limit to first 100 for prompt size
-        total_llm = 0
-        total_written = 0
+        if self.profile_data.get("pets"):
+            lines.append(f"PETS: {', '.join(self.profile_data['pets'])}")
 
-        for round_num in range(1, num_rounds + 1):
-            angle_focus, angle_desc = self._get_llm_angle(round_num)
-            print(f"\n[LLM Round {round_num}] {angle_desc}")
+        return "\n".join(lines)
 
-            prompt = f"""You are a password recovery expert specializing in Bitcoin hardware wallets from 2017-2019.
+    def _get_llm_prompt_multi_pass(self, pass_num: int) -> str:
+        """Generate multi-pass prompts for LLM."""
+        profile_str = self._format_profile_for_llm()
 
-Given these personal words and data:
-{words_str}
+        if pass_num == 1:
+            return f"""You are a password recovery expert specializing in Bitcoin hardware wallets from 2017-2019.
 
-{angle_focus}
+Here is the person's profile:
 
-Generate 500 likely passwords a person might have used. Requirements:
+{profile_str}
+
+Your task: Generate 500 password candidates following the detected patterns and using the profile information.
 - One password per line
 - No explanations or numbering
 - Include variations with numbers, symbols, capitalization
@@ -280,23 +513,98 @@ Generate 500 likely passwords a person might have used. Requirements:
 
 Generate exactly 500 passwords:"""
 
-            print(f"  Calling LLM...", end='', flush=True)
-            response = self._call_llm(prompt)
+        elif pass_num == 2:
+            return f"""You are a password recovery expert. Continue generating passwords for someone's Bitcoin wallet.
 
-            if response is None or not response:
-                print(" FAILED - No response from LLM", file=sys.stderr)
-                continue
+Profile:
+{profile_str}
 
-            print(f" got {len(response)} chars")
-            candidates = self._parse_llm_response(response)
-            total_llm += len(candidates)
+We've already generated several candidates in a previous pass.
 
-            # Write to tier file
-            output_file = self.candidates_dir / f"tier{round_num}_llm_r{round_num}.txt"
-            written = self._write_candidates(output_file, candidates, append=False)
-            total_written += written
+What password patterns are we MISSING? Think about:
+- Passwords this specific person would use but wouldn't immediately remember
+- Cultural/language patterns (if applicable)
+- Crypto-specific passwords from 2017-2018
+- Combinations we haven't tried
+- Reversed or modified versions of known words
+- Phonetic variations
 
-            print(f"  Parsed {len(candidates)} unique candidates, wrote {written} to {output_file.name}")
+Generate 500 MORE passwords focusing on overlooked patterns:"""
+
+        elif pass_num == 3:
+            return f"""You are a password recovery expert thinking adversarially.
+
+Profile:
+{profile_str}
+
+Assume all obvious passwords have failed. Think creatively:
+- Obscure personal references only this person would know
+- Phonetic spellings, transliterations, typos
+- Old habits, childhood references, adolescent interests
+- Non-obvious combinations of profile elements
+- Abbreviations and acronyms
+- Inside jokes or obscure references
+
+Generate 500 HARD-TO-GUESS passwords focusing on deeply personal patterns:"""
+
+        else:
+            # Rotate through additional creative angles
+            angles = [
+                "passwords with doubled characters (aabbcc), unusual separators, mixed case patterns",
+                "passwords combining multiple profile elements (city+pet+year), scientific/technical terms",
+                "passwords using Unicode/special characters, passwords from other languages",
+                "passwords from famous quotes, song lyrics, book characters, gaming references",
+                "acronyms, initials, abbreviations of longer phrases, password patterns from work/school"
+            ]
+            angle = angles[(pass_num - 4) % len(angles)]
+            return f"""You are a password recovery expert exploring additional angles.
+
+Profile:
+{profile_str}
+
+Focus on this angle: {angle}
+
+Generate 500 passwords:"""
+
+    def generate_llm_candidates_multipass(self, num_passes: int = 3, num_rounds: int = 5) -> Tuple[int, int]:
+        """Generate candidates via multi-pass LLM brainstorming."""
+        self.base_words = self._load_base_words()
+
+        if not self.base_words:
+            print("Warning: No base words loaded from profile.txt or fallback files", file=sys.stderr)
+            return 0, 0
+
+        total_llm = 0
+        total_written = 0
+
+        print(f"\n[LLM Phase] Using {num_passes} passes per round for multi-pass reflection")
+
+        for round_num in range(1, num_rounds + 1):
+            print(f"\n[LLM Round {round_num}]")
+
+            for pass_num in range(1, num_passes + 1):
+                print(f"  [Pass {pass_num}] Generating passwords...", end='', flush=True)
+
+                prompt = self._get_llm_prompt_multi_pass(pass_num)
+                response = self._call_llm(prompt)
+
+                if response is None or not response:
+                    print(" FAILED - No response from LLM", file=sys.stderr)
+                    continue
+
+                print(f" got {len(response)} chars")
+                candidates = self._parse_llm_response(response)
+                total_llm += len(candidates)
+
+                # Write to tier file
+                output_file = self.candidates_dir / f"tier{round_num}_llm_r{round_num}_p{pass_num}.txt"
+                written = self._write_candidates(output_file, candidates, append=False)
+                total_written += written
+
+                print(f"    Parsed {len(candidates)} unique candidates, wrote {written} to {output_file.name}")
+
+                # Small delay between passes
+                time.sleep(1)
 
         return total_llm, total_written
 
@@ -309,7 +617,6 @@ Generate exactly 500 passwords:"""
             yield word.capitalize()
         if len(word) > 0:
             yield word.upper()
-        # Alternating case
         if len(word) > 1:
             alt = ''.join(c.upper() if i % 2 else c.lower() for i, c in enumerate(word))
             yield alt
@@ -336,7 +643,6 @@ Generate exactly 500 passwords:"""
         if not positions:
             return
 
-        # For short words, generate all combinations
         if len(word) <= 12:
             for combo in itertools.product(*[replacements[j] for j in range(len(positions))]):
                 result = list(word.lower())
@@ -344,7 +650,6 @@ Generate exactly 500 passwords:"""
                     result[pos] = combo[pos_idx]
                 yield ''.join(result)
         else:
-            # For longer words, just do common substitutions
             for char, subs in leet_map.items():
                 if char in word.lower():
                     for sub in subs:
@@ -369,9 +674,23 @@ Generate exactly 500 passwords:"""
             yield word + str(year)
 
         # Common PINs
-        common_pans = ['123', '1234', '12345', '321', '4321', '54321', '007', '69', '420', '666', '777', '888', '999']
-        for pin in common_pans:
+        common_pins = ['123', '1234', '12345', '321', '4321', '54321', '007', '69', '420', '666', '777', '888', '999']
+        for pin in common_pins:
             yield word + pin
+
+    def _number_prefixes(self, word: str) -> Generator[str, None, None]:
+        """Generate candidates with number prefixes."""
+        # Single digits
+        for i in range(10):
+            yield str(i) + word
+
+        # Two digits
+        for i in [12, 19, 20]:
+            yield str(i) + word
+
+        # Years as prefixes
+        for year in [2017, 2018, 2019, 2020]:
+            yield str(year) + word
 
     def _symbol_suffixes(self, word: str) -> Generator[str, None, None]:
         """Generate candidates with symbol suffixes."""
@@ -379,81 +698,93 @@ Generate exactly 500 passwords:"""
         for sym in symbols:
             yield word + sym
 
-    def _parse_dates(self) -> List[str]:
-        """Parse dates from personal_info.txt and return as formatted strings."""
-        dates = []
-        personal_file = Path(self.config["personal_info"])
+    def _character_doubling(self, word: str) -> Generator[str, None, None]:
+        """Generate candidates with character doubling."""
+        for i in range(len(word)):
+            doubled = word[:i] + word[i] + word[i:]
+            yield doubled
 
-        if not personal_file.exists():
-            return dates
+    def _common_typos(self, word: str) -> Generator[str, None, None]:
+        """Generate candidates with common keyboard typos."""
+        typo_map = {
+            'a': 's', 's': 'a', 'e': 'r', 'r': 'e',
+            'd': 'f', 'f': 'd', 'g': 'h', 'h': 'g',
+            'x': 'c', 'c': 'x', 'v': 'b', 'b': 'v'
+        }
+        for i, char in enumerate(word.lower()):
+            if char in typo_map:
+                typo_word = word[:i] + typo_map[char] + word[i+1:]
+                yield typo_word
 
-        try:
-            with open(personal_file, 'r', encoding='utf-8', errors='ignore') as f:
-                content = f.read()
-        except:
-            return dates
+    def _truncation(self, word: str) -> Generator[str, None, None]:
+        """Generate candidates by removing last 1-3 characters."""
+        for i in range(1, min(4, len(word))):
+            yield word[:-i]
 
-        # Look for date patterns
-        patterns = [
-            r'(\d{2})[./\-](\d{2})[./\-](\d{4})',  # DD.MM.YYYY or similar
-            r'(\d{4})[./\-](\d{2})[./\-](\d{2})',  # YYYY-MM-DD
-            r'(\d{1,2})[./\-](\d{1,2})',            # MM/DD or similar
+    def _padding(self, word: str) -> Generator[str, None, None]:
+        """Generate candidates with padding."""
+        paddings = [
+            ('!', '!'),
+            ('x', 'x'),
+            ('_', '_'),
+            ('-', '-'),
+            ('0', '0')
         ]
+        for left, right in paddings:
+            yield left + word + right
+            yield left * 2 + word + right * 2
 
-        found_dates = set()
-        for pattern in patterns:
-            for match in re.finditer(pattern, content):
-                found_dates.add(match.group(0))
+    def _sandwich_numbers(self, word: str) -> Generator[str, None, None]:
+        """Generate candidates with sandwich numbers."""
+        for prefix_num in ['1', '12', '123', '2018', '2019']:
+            for suffix_num in ['1', '9', '18', '19', '123']:
+                yield prefix_num + word + suffix_num
 
-        # Format found dates
-        for date_str in found_dates:
+    def _year_insertion(self, word: str) -> Generator[str, None, None]:
+        """Generate candidates with year insertions."""
+        for year in ['2017', '2018', '2019', '2020']:
+            if len(word) > 1:
+                mid = len(word) // 2
+                yield word[:mid] + year + word[mid:]
+
+    def _prefix_suffix_combo(self, word: str) -> Generator[str, None, None]:
+        """Generate candidates with number prefix AND symbol suffix."""
+        prefixes = ['1', '12', '123', '2018', '2019']
+        suffixes = ['!', '@', '#', '!@']
+        for prefix in prefixes:
+            for suffix in suffixes:
+                yield prefix + word + suffix
+
+    def _three_word_combinations(self, words: List[str]) -> Generator[str, None, None]:
+        """Generate three-word combinations for short words."""
+        short_words = [w for w in words if len(w) <= 5]
+        if len(short_words) > 100:
+            return
+
+        for w1 in short_words[:30]:
+            for w2 in short_words[:30]:
+                for w3 in short_words[:30]:
+                    if w1 != w2 and w2 != w3:
+                        yield w1 + w2 + w3
+                        yield w1 + '_' + w2 + '_' + w3
+
+    def _parse_dates(self) -> List[str]:
+        """Parse dates from profile_data and return formatted strings."""
+        dates = []
+
+        if not self.profile_data.get("dates"):
+            return dates
+
+        for date_str in self.profile_data["dates"]:
             parts = re.split(r'[./\-]', date_str)
-            if len(parts) == 3:
-                # Try to determine format and normalize
-                parts = [p.zfill(2) if len(p) <= 2 else p for p in parts]
-
-                # Generate multiple formats
-                if len(parts[2]) == 4:  # Assume YYYY
-                    dd, mm, yyyy = parts[0], parts[1], parts[2]
-                    yy = yyyy[2:4]
-                else:
-                    # Try different interpretations
-                    possible = []
-                    try:
-                        if int(parts[0]) <= 31 and int(parts[1]) <= 12:
-                            possible.append((parts[0], parts[1], parts[2]))
-                    except ValueError:
-                        pass
-                    try:
-                        if int(parts[1]) <= 31 and int(parts[0]) <= 12:
-                            possible.append((parts[1], parts[0], parts[2]))
-                    except ValueError:
-                        pass
-
-                    for dd, mm, yyyy_or_yy in possible:
-                        if len(yyyy_or_yy) == 4:
-                            yy = yyyy_or_yy[2:4]
-                            yyyy = yyyy_or_yy
-                        else:
-                            yy = yyyy_or_yy
-                            try:
-                                yyyy = "20" + yy if int(yy) < 50 else "19" + yy
-                            except ValueError:
-                                continue
-
-                        dates.append(dd + mm + yyyy)
-                        dates.append(dd + mm + yy)
-                        dates.append(yyyy + mm + dd)
-                        dates.append(mm + dd)
-                        dates.append(mm + yy)
-                        dates.append(yy + mm)
-
-        return list(set(dates))
+            if len(parts) >= 2:
+                # Various date formats
+                for combo in itertools.permutations(parts[:3]):
+                    yield ''.join(combo)
 
     def _date_suffixes(self, word: str) -> Generator[str, None, None]:
         """Generate candidates with date suffixes."""
-        dates = self._parse_dates()
-        for date in dates:
+        for date in self._parse_dates():
             yield word + date
 
     def _reverse_word(self, word: str) -> str:
@@ -465,12 +796,15 @@ Generate exactly 500 passwords:"""
         separators = ['_', '.', '-', '']
         for sep in separators:
             for num in ['0', '1', '123', '2017', '2018', '2019']:
-                yield word + sep + num if sep else word + num
+                if sep:
+                    yield word + sep + num
+                else:
+                    yield word + num
 
     def _two_word_combinations(self, words: List[str]) -> Generator[str, None, None]:
         """Generate two-word combinations if word count is manageable."""
         if len(words) > 200:
-            return  # Skip for large word lists to avoid explosion
+            return
 
         for w1 in words:
             for w2 in words:
@@ -482,7 +816,6 @@ Generate exactly 500 passwords:"""
                 yield w1 + '_' + w2
                 yield w1 + '.' + w2
 
-                # With numbers between
                 for num in ['1', '123', '2018', '2019']:
                     yield w1 + num + w2
 
@@ -522,35 +855,88 @@ Generate exactly 500 passwords:"""
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "number_suffix"
 
-        # 4. Symbol suffixes
+        # 4. Number prefixes (NEW)
+        for word in words:
+            for variant in self._number_prefixes(word):
+                if self._is_valid_password(variant) and self._add_to_seen(variant):
+                    yield variant, "number_prefix"
+
+        # 5. Symbol suffixes
         for word in words:
             for variant in self._symbol_suffixes(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "symbol_suffix"
 
-        # 5. Date suffixes
+        # 6. Character doubling (NEW)
+        for word in words:
+            for variant in self._character_doubling(word):
+                if self._is_valid_password(variant) and self._add_to_seen(variant):
+                    yield variant, "doubling"
+
+        # 7. Common typos (NEW)
+        for word in words:
+            for variant in self._common_typos(word):
+                if self._is_valid_password(variant) and self._add_to_seen(variant):
+                    yield variant, "typo"
+
+        # 8. Truncation (NEW)
+        for word in words:
+            for variant in self._truncation(word):
+                if self._is_valid_password(variant) and self._add_to_seen(variant):
+                    yield variant, "truncation"
+
+        # 9. Padding (NEW)
+        for word in words:
+            for variant in self._padding(word):
+                if self._is_valid_password(variant) and self._add_to_seen(variant):
+                    yield variant, "padding"
+
+        # 10. Sandwich numbers (NEW)
+        for word in words:
+            for variant in self._sandwich_numbers(word):
+                if self._is_valid_password(variant) and self._add_to_seen(variant):
+                    yield variant, "sandwich"
+
+        # 11. Year insertion (NEW)
+        for word in words:
+            for variant in self._year_insertion(word):
+                if self._is_valid_password(variant) and self._add_to_seen(variant):
+                    yield variant, "year_insertion"
+
+        # 12. Prefix+suffix combo (NEW)
+        for word in words:
+            for variant in self._prefix_suffix_combo(word):
+                if self._is_valid_password(variant) and self._add_to_seen(variant):
+                    yield variant, "prefix_suffix_combo"
+
+        # 13. Date suffixes
         for word in words:
             for variant in self._date_suffixes(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "date_suffix"
 
-        # 6. Prefix/suffix combos
+        # 14. Separator variations
         for word in words:
             for variant in self._separator_variations(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "separator"
 
-        # 7. Two-word combinations
+        # 15. Two-word combinations
         for variant, typ in self._two_word_combinations_with_type(words):
             if self._is_valid_password(variant) and self._add_to_seen(variant):
                 yield variant, typ
 
-        # 8. Keyboard patterns
+        # 16. Three-word combinations (NEW)
+        for variant in self._three_word_combinations(words):
+            if self._is_valid_password(variant) and self._add_to_seen(variant):
+                yield variant, "three_combo"
+
+        # 17. Keyboard patterns
         for variant in self._keyboard_patterns():
             if self._is_valid_password(variant) and self._add_to_seen(variant):
                 yield variant, "keyboard"
 
-        # 9. Reversed words
+        # 18. Reversed words
         for word in words:
             variant = self._reverse_word(word)
             if self._is_valid_password(variant) and self._add_to_seen(variant):
@@ -599,9 +985,6 @@ Generate exactly 500 passwords:"""
             print("Warning: No base words loaded", file=sys.stderr)
             return 0, 0, 0
 
-        # Clear seen set for mutation phase (we want to deduplicate from LLM too)
-        # Actually, keep it to avoid duplicates from LLM
-
         tier1_file = self.candidates_dir / "tier1_base.txt"
         tier2_file = self.candidates_dir / "tier2_mutations.txt"
         tier3_file = self.candidates_dir / "tier3_combinator.txt"
@@ -637,7 +1020,7 @@ Generate exactly 500 passwords:"""
             if mutation_type in ['case', 'reversed']:
                 tier1_batch.append(pwd)
                 tier1_count += 1
-            elif mutation_type in ['combo']:
+            elif mutation_type in ['combo', 'three_combo']:
                 tier3_batch.append(pwd)
                 tier3_count += 1
             else:
@@ -697,7 +1080,7 @@ Generate exactly 500 passwords:"""
         return attempted
 
     def _check_control_signal(self) -> bool:
-        """Check state/control.json for stop signal. Return True to continue, False to stop."""
+        """Check state/control.json for stop signal. Return True to continue."""
         control_file = self.state_dir / "control.json"
 
         if not control_file.exists():
@@ -746,7 +1129,7 @@ Generate exactly 500 passwords:"""
 
         print("\n[Live Mode] Starting continuous generation...")
 
-        # Phase 0: Generate mutations from base words FIRST (instant, no LLM needed)
+        # Phase 0: Generate mutations from base words FIRST
         print("\n[Live Mode] Phase 0: Generating mutations from base words...")
         try:
             t1, t2, t3 = self.generate_mutations(dry_run=False)
@@ -755,27 +1138,24 @@ Generate exactly 500 passwords:"""
             print(f"  Total mutations generated: {total_mutations}")
         except Exception as e:
             print(f"  Mutation phase failed: {e}", file=sys.stderr)
+
         print(f"  Loaded {len(self.base_words)} base words")
         print(f"  Loaded {len(attempted)} attempted passwords from history")
 
         try:
             while self._check_control_signal():
-                # LLM round
                 if not self._check_control_signal():
                     break
 
-                angle_focus, angle_desc = self._get_llm_angle(round_num)
                 phase = f"llm_round_{round_num}"
-
-                print(f"\n[Live Round {round_num}] {angle_desc}")
+                print(f"\n[Live Round {round_num}] LLM brainstorming")
 
                 words_str = ', '.join(self.base_words[:100])
-                prompt = f"""Generate 500 passwords for Bitcoin wallet recovery focusing on: {angle_focus}
+                prompt = f"""Generate 500 passwords for Bitcoin wallet recovery.
 
 Base words: {words_str}
 
-Requirements: One per line, no explanations, realistic 2017-2019 patterns, no spaces.
-"""
+Requirements: One per line, no explanations, realistic patterns, no spaces."""
 
                 print(f"  Calling LLM...", end='', flush=True)
                 response = self._call_llm(prompt)
@@ -783,7 +1163,6 @@ Requirements: One per line, no explanations, realistic 2017-2019 patterns, no sp
                 if response is not None and response:
                     candidates = self._parse_llm_response(response)
                     total_llm += len(candidates)
-                    llm_source = "local" if response else "openrouter"
 
                     print(f" got {len(candidates)} candidates")
 
@@ -792,12 +1171,10 @@ Requirements: One per line, no explanations, realistic 2017-2019 patterns, no sp
                     mutations_batch = []
 
                     for candidate in candidates:
-                        # Add case variants
                         for variant in self._case_variations(candidate):
                             if variant not in attempted and self._add_to_seen(variant):
                                 mutations_batch.append(variant)
 
-                        # Add with numbers
                         for i in range(10):
                             variant = candidate + str(i)
                             if variant not in attempted and self._add_to_seen(variant):
@@ -816,14 +1193,12 @@ Requirements: One per line, no explanations, realistic 2017-2019 patterns, no sp
 
                     print(f"  Generated {len(mutations_batch)} mutations, total: {len(candidates) + len(mutations_batch)}")
 
-                    # Update status
-                    self._update_status(phase, angle_focus, total_llm, total_mutations, llm_source)
+                    self._update_status(phase, "live", total_llm, total_mutations, "live")
                 else:
                     print(" FAILED")
 
                 round_num += 1
 
-                # Small delay between rounds
                 if self._check_control_signal():
                     time.sleep(5)
 
@@ -834,14 +1209,26 @@ Requirements: One per line, no explanations, realistic 2017-2019 patterns, no sp
         print(f"  Total LLM candidates: {total_llm}")
         print(f"  Total mutations: {total_mutations}")
 
+    # ============ API Methods ============
+
+    def save_profile(self, data: dict, path: str):
+        """Save profile data to file. Can accept dict or raw text."""
+        ProfileParser.save(data, path)
+
+    def load_profile(self, path: str) -> Dict[str, List[str]]:
+        """Load profile from file."""
+        return ProfileParser.parse(path)
+
 
 def main():
-    parser = argparse.ArgumentParser(description="BitBox01 Password Generator")
+    parser = argparse.ArgumentParser(description="BitBox01 Password Generator V5")
     parser.add_argument('--config', default='config.json', help='Config file path')
+    parser.add_argument('--profile', default='profile.txt', help='Profile file path')
     parser.add_argument('--llm', action='store_true', help='Run LLM brainstorming')
     parser.add_argument('--mutate', action='store_true', help='Run mutation engine')
     parser.add_argument('--live', action='store_true', help='Run continuous live generation')
     parser.add_argument('--rounds', type=int, default=5, help='Number of LLM rounds')
+    parser.add_argument('--passes', type=int, default=3, help='Number of LLM passes per round')
     parser.add_argument('--dry-run', action='store_true', help='Count without writing files')
 
     args = parser.parse_args()
@@ -853,16 +1240,19 @@ def main():
     else:
         if args.llm:
             print("=" * 60)
-            print("PHASE 1: LLM BRAINSTORMING")
+            print("PHASE 1: LLM BRAINSTORMING (Multi-Pass)")
             print("=" * 60)
-            llm_count, llm_written = gen.generate_llm_candidates(num_rounds=args.rounds)
+            llm_count, llm_written = gen.generate_llm_candidates_multipass(
+                num_passes=args.passes,
+                num_rounds=args.rounds
+            )
             print(f"\nLLM Phase Summary:")
             print(f"  Generated: {llm_count}")
             print(f"  Written: {llm_written}")
 
         if args.mutate:
             print("\n" + "=" * 60)
-            print("PHASE 2: MUTATION ENGINE")
+            print("PHASE 2: MUTATION ENGINE (Expanded)")
             print("=" * 60)
             t1, t2, t3 = gen.generate_mutations(dry_run=args.dry_run)
             print(f"\nMutation Phase Summary:")
