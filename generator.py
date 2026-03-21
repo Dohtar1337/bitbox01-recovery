@@ -338,6 +338,17 @@ class PasswordGenerator:
             print(f"  [Decomposer] Extracted {len(self.extracted_roots)} roots, "
                   f"{len(self.extracted_suffixes)} suffixes, "
                   f"{len(self.extracted_prefixes)} prefixes from known passwords")
+            print(f"  [Decomposer] Roots: {sorted(self.extracted_roots)}")
+            print(f"  [Decomposer] Suffixes: {sorted(self.extracted_suffixes)}")
+            print(f"  [Decomposer] Prefixes: {sorted(self.extracted_prefixes)}")
+
+            # Save decomposition to file for inspection
+            decomp_file = self.state_dir / "decomposed.json"
+            try:
+                with open(decomp_file, 'w') as f:
+                    json.dump(decomposed, f, indent=2)
+            except:
+                pass
         else:
             self.extracted_roots = []
             self.extracted_suffixes = []
