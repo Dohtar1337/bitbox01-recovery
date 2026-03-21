@@ -14,14 +14,13 @@ Generates password candidates for recovery attempts with:
 """
 
 import json
-import os
 import sys
 import argparse
 import time
 import requests
 import itertools
 import re
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Generator, Set, List, Dict, Tuple, Optional
 from collections import defaultdict
@@ -297,38 +296,6 @@ class PasswordGenerator:
             return False
         self.seen_passwords.add(pwd)
         return True
-
-    def _score_candidate(self, pwd: str) -> int:
-        """Score candidate based on how many signals it matches."""
-        score = 0
-
-        # +3 if matches detected password pattern
-        if self.password_patterns:
-            patterns = self.password_patterns
-            avg_len = patterns.get("avg_length", 0)
-            if abs(len(pwd) - avg_len) <= 3:
-                score += 3
-
-        # +2 if contains a word from profile
-        for section_words in self.profile_data.values():
-            for word in section_words:
-                if word.lower() in pwd.lower():
-                    score += 2
-                    break
-
-        # +1 if length is in range of known passwords
-        if self.password_patterns and self.password_patterns.get("lengths"):
-            min_len = min(self.password_patterns["lengths"])
-            max_len = max(self.password_patterns["lengths"])
-            if min_len <= len(pwd) <= max_len:
-                score += 1
-
-        # +1 for each profile category word it contains
-        for word in self.base_words[:20]:  # Check top 20 base words
-            if word.lower() in pwd.lower():
-                score += 1
-
-        return score
 
     # ============ LLM Phase ============
 
@@ -1005,24 +972,6 @@ CRITICAL FORMAT RULES:
                 else:
                     yield word + num
 
-    def _two_word_combinations(self, words: List[str]) -> Generator[str, None, None]:
-        """Generate two-word combinations if word count is manageable."""
-        if len(words) > 200:
-            return
-
-        for w1 in words:
-            for w2 in words:
-                if w1 == w2:
-                    continue
-
-                yield w1 + w2
-                yield w1.capitalize() + w2.capitalize()
-                yield w1 + '_' + w2
-                yield w1 + '.' + w2
-
-                for num in ['1', '123', '2018', '2019']:
-                    yield w1 + num + w2
-
     def _keyboard_patterns(self) -> Generator[str, None, None]:
         """Generate common keyboard patterns."""
         patterns = [
@@ -1181,9 +1130,13 @@ CRITICAL FORMAT RULES:
 
         return written
 
-    def generate_mutations(self, dry_run: bool = False) -> Tuple[int, int, int]:
-        """Generate candidates via mutation engine."""
-        self.base_words = self._load_base_words()
+    def generate_mutations(self, dry_run: bool = False, words_override: List[str] = None) -> Tuple[int, int, int]:
+        """Generate candidates via mutation engine.
+        If words_override is provided, use those instead of loading from disk."""
+        if words_override is not None:
+            self.base_words = words_override
+        else:
+            self.base_words = self._load_base_words()
 
         if not self.base_words:
             print("Warning: No base words loaded", file=sys.stderr)
@@ -1394,16 +1347,15 @@ CRITICAL FORMAT RULES:
         self.base_words = self._load_base_words()
         original_base_count = len(self.base_words)
 
-        # Temporarily expand base_words with LLM results
+        # Merge LLM results into base words
         combined_words = list(set(self.base_words) | llm_candidates)
-        self.base_words = combined_words
 
         print(f"  Original base words: {original_base_count}")
         print(f"  Combined with LLM results: {len(combined_words)}")
 
-        # Step 4: Run the full mutation engine on the COMBINED set
+        # Step 4: Run the full mutation engine on the COMBINED set (pass directly to avoid reload)
         print("\n[AI-Mutate] Step 3: Running mutation engine on combined set")
-        t1, t2, t3 = self.generate_mutations(dry_run=False)
+        t1, t2, t3 = self.generate_mutations(dry_run=False, words_override=combined_words)
 
         mutation_total = t1 + t2 + t3
         print(f"  Mutations - Tier 1: {t1}, Tier 2: {t2}, Tier 3: {t3}")

@@ -6,7 +6,6 @@ Manages state files, serves dashboard, and coordinates cracker/generator process
 
 import json
 import logging
-import os
 import re
 import signal
 import sqlite3
@@ -20,9 +19,7 @@ from typing import Dict, Optional, List
 
 import requests
 from flask import Flask, jsonify, send_file, send_from_directory, request
-from flask_socketio import SocketIO, emit
-from gevent import pywsgi
-from gevent.queue import Queue as GeventQueue
+from flask_socketio import SocketIO
 
 from blockchain import BlockchainChecker
 
@@ -139,6 +136,7 @@ class ProcessManager:
             except subprocess.TimeoutExpired:
                 logger.warning("Cracker didn't stop; killing it")
                 self.cracker_proc.kill()
+                self.cracker_proc.wait()
                 return False
             except Exception as e:
                 logger.error(f"Error stopping cracker: {e}")
@@ -194,6 +192,7 @@ class ProcessManager:
             except subprocess.TimeoutExpired:
                 logger.warning("Generator didn't stop; killing it")
                 self.generator_proc.kill()
+                self.generator_proc.wait()
                 return False
             except Exception as e:
                 logger.error(f"Error stopping generator: {e}")
@@ -209,13 +208,7 @@ class ProcessManager:
 
     def cleanup(self):
         self.stop_cracker()
-        if self.generator_proc:
-            try:
-                self.generator_proc.terminate()
-                self.generator_proc.wait(timeout=5)
-            except Exception:
-                try: self.generator_proc.kill()
-                except: pass
+        self.stop_generator()
 
 
 class LLMMonitor:

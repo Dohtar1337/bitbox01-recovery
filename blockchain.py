@@ -8,11 +8,10 @@ import logging
 import requests
 import threading
 import time
-from collections import deque
 from pathlib import Path
 from queue import Queue
-from typing import Dict, Optional, Tuple
-from datetime import datetime, timedelta
+from typing import Dict, Optional
+from datetime import datetime
 
 try:
     from pybloom_live import ScalableBloomFilter

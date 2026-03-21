@@ -909,11 +909,6 @@
             padding: 10px 16px;
         }
 
-        .profile-buttons button#generateAiBtn:hover:not(:disabled) {
-            background-color: #ffcc00 !important;
-            color: #000 !important;
-        }
-
         .profile-message {
             padding: 10px;
             border-radius: 2px;
@@ -1436,15 +1431,15 @@
                 </div>
 
                 <div class="mode-selector">
-                    <div class="mode-card" onclick="selectMode('mutate')">
+                    <div class="mode-card" onclick="selectMode('mutate', event)">
                         <span class="mode-title">Mutations Only</span>
                         <span class="mode-desc">Profile words → case, leet, symbol, number variations. Generates all rule-based combinations from your profile.</span>
                     </div>
-                    <div class="mode-card selected" onclick="selectMode('ai-mutate')">
+                    <div class="mode-card selected" onclick="selectMode('ai-mutate', event)">
                         <span class="mode-title">AI + Mutations</span>
                         <span class="mode-desc">AI brainstorms creative passwords, then mutation engine expands them. Best coverage.</span>
                     </div>
-                    <div class="mode-card" onclick="selectMode('live')">
+                    <div class="mode-card" onclick="selectMode('live', event)">
                         <span class="mode-title">Continuous (Live)</span>
                         <span class="mode-desc">Mutations first, then AI keeps generating in a loop until stopped.</span>
                     </div>
@@ -1468,10 +1463,6 @@
                 <div class="profile-buttons">
                     <button onclick="saveProfile()">💾 SAVE PROFILE</button>
                 </div>
-                <div id="generateStatus" style="display:none;margin-top:8px;padding:8px 12px;background:#1a1a1a;border:1px solid #333;border-radius:3px;font-size:11px;">
-                    <span id="generateStatusText" style="color:#ffcc00;">Generating...</span>
-                </div>
-
                 <div class="patterns-section">
                     <div class="patterns-title">PASSWORD PATTERNS</div>
                     <div id="patterns-content">
@@ -2126,53 +2117,6 @@
         }
 
         // Generate passwords with AI
-        function generateWithAI() {
-            const btn = document.getElementById('generateAiBtn');
-            const statusEl = document.getElementById('generateStatus');
-            const statusText = document.getElementById('generateStatusText');
-
-            btn.disabled = true;
-            btn.textContent = '🤖 GENERATING...';
-            btn.style.opacity = '0.6';
-            statusEl.style.display = 'block';
-            statusText.style.color = '#ffcc00';
-            statusText.textContent = 'Starting AI password generation...';
-
-            fetch('/api/generate', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ mode: 'live', rounds: 5 })
-            })
-                .then(r => r.json())
-                .then(data => {
-                    if (data.status === 'generator_started') {
-                        statusText.style.color = '#00ff00';
-                        statusText.textContent = 'Generator running! LLM brainstorming + mutations in progress. Check DASHBOARD for tier progress.';
-                        // Re-enable button after a delay
-                        setTimeout(() => {
-                            btn.disabled = false;
-                            btn.textContent = '🤖 GENERATE PASSWORDS WITH AI';
-                            btn.style.opacity = '1';
-                        }, 10000);
-                        // Hide status after 15s
-                        setTimeout(() => { statusEl.style.display = 'none'; }, 15000);
-                    } else {
-                        statusText.style.color = '#ff4444';
-                        statusText.textContent = 'Error: ' + (data.error || 'Generator failed to start');
-                        btn.disabled = false;
-                        btn.textContent = '🤖 GENERATE PASSWORDS WITH AI';
-                        btn.style.opacity = '1';
-                    }
-                })
-                .catch(e => {
-                    statusText.style.color = '#ff4444';
-                    statusText.textContent = 'Failed: ' + e.message;
-                    btn.disabled = false;
-                    btn.textContent = '🤖 GENERATE PASSWORDS WITH AI';
-                    btn.style.opacity = '1';
-                });
-        }
-
         // Load password patterns
         function loadPatterns() {
             fetch('/api/profile/patterns')
@@ -2216,13 +2160,13 @@
         // ── Mode Selector Functions ──────────────────────────────────
         let selectedMode = 'ai-mutate'; // Default mode
 
-        function selectMode(mode) {
+        function selectMode(mode, e) {
             selectedMode = mode;
             // Update UI
             document.querySelectorAll('.mode-card').forEach(card => {
                 card.classList.remove('selected');
             });
-            event.target.closest('.mode-card').classList.add('selected');
+            e.target.closest('.mode-card').classList.add('selected');
         }
 
         function startGenerator() {
@@ -2351,7 +2295,6 @@
         }
 
         // ── Notification System ──────────────────────────────────────
-        let lastNotifiedTimestamp = 0;
 
         // Add CSS for notification system
         const notificationCSS = `
