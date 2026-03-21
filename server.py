@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -157,6 +158,9 @@ class ProcessManager:
                            f"--rounds={rounds}", f"--config={self.config_path}"]
                 elif mode == "mutate":
                     cmd = [sys.executable, "-u", "generator.py", "--mutate",
+                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                elif mode == "ai-mutate":
+                    cmd = [sys.executable, "-u", "generator.py", "--ai-mutate",
                            f"--rounds={rounds}", f"--config={self.config_path}"]
                 else:
                     cmd = [sys.executable, "-u", "generator.py", "--llm", "--mutate",
@@ -648,11 +652,65 @@ class BitBoxServer:
             data = request.get_json() or {}
             mode = data.get("mode", "mutate").lower()
             rounds = data.get("rounds", 5)
-            if mode not in ["llm", "mutate", "live"]:
+            if mode not in ["llm", "mutate", "live", "ai-mutate"]:
                 return jsonify({"error": "Invalid mode"}), 400
             if self.process_manager.start_generator(mode, rounds):
                 self._send_telegram_message("Password generator started")
             return jsonify({"status": "generator_started"})
+
+        # ── Derivations ──────────────────────────────────────────────
+
+        @self.app.route("/api/derivations/recent", methods=["GET"])
+        def get_recent_derivations():
+            try:
+                n = request.args.get('n', 50, type=int)
+                db_path = Path(self.config.get("state_dir", "state")) / "derivations.db"
+                if not db_path.exists():
+                    return jsonify([])
+                conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute("""
+                    SELECT password, COUNT(*) as addr_count, MAX(timestamp) as ts,
+                           MAX(CASE WHEN status='FOUND' THEN 1 ELSE 0 END) as found
+                    FROM derivations
+                    GROUP BY password
+                    ORDER BY MAX(rowid) DESC
+                    LIMIT ?
+                """, (n,)).fetchall()
+                conn.close()
+                return jsonify([dict(r) for r in rows])
+            except Exception as e:
+                logger.error(f"Error fetching recent derivations: {e}")
+                return jsonify([])
+
+        @self.app.route("/api/derivations/<password>", methods=["GET"])
+        def get_derivation_addresses(password):
+            try:
+                db_path = Path(self.config.get("state_dir", "state")) / "derivations.db"
+                if not db_path.exists():
+                    return jsonify([])
+                conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+                conn.row_factory = sqlite3.Row
+                rows = conn.execute("""
+                    SELECT * FROM derivations WHERE password = ? ORDER BY standard, account, chain
+                """, (password,)).fetchall()
+                conn.close()
+                return jsonify([dict(r) for r in rows])
+            except Exception as e:
+                logger.error(f"Error fetching derivation addresses: {e}")
+                return jsonify([])
+
+        @self.app.route("/api/generator/status", methods=["GET"])
+        def get_generator_status():
+            try:
+                status_path = Path(self.config.get("state_dir", "state")) / "generator_status.json"
+                if status_path.exists():
+                    with open(status_path, 'r', encoding='utf-8') as f:
+                        return jsonify(json.load(f))
+                return jsonify({"status": "unknown"})
+            except Exception as e:
+                logger.error(f"Error fetching generator status: {e}")
+                return jsonify({"status": "error"})
 
         # ── Profile ─────────────────────────────────────────────────
 
@@ -922,10 +980,20 @@ class BitBoxServer:
                 status = self._get_api_status()
                 # Include LLM monitor data
                 status["llm_monitor"] = self.llm_monitor.get_state()
+
+                # Include generator status
+                state_dir = Path(self.config.get("state_dir", "state"))
+                gen_status_path = state_dir / "generator_status.json"
+                if gen_status_path.exists():
+                    try:
+                        with open(gen_status_path, 'r', encoding='utf-8') as f:
+                            status["generator_status"] = json.load(f)
+                    except (json.JSONDecodeError, IOError):
+                        status["generator_status"] = {}
+
                 self.socketio.emit("status", status, namespace="/")
 
                 # Feed from append-only log
-                state_dir = Path(self.config.get("state_dir", "state"))
                 feed_log_path = state_dir / "feed.log"
                 feed = []
                 if feed_log_path.exists():

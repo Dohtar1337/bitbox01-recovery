@@ -760,6 +760,89 @@
             box-shadow: 0 0 5px #00ff00;
         }
 
+        .mode-selector {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .mode-card {
+            padding: 12px 10px;
+            border: 2px solid #333;
+            border-radius: 4px;
+            background: #0a0a0a;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-align: center;
+            font-size: 11px;
+            line-height: 1.4;
+        }
+
+        .mode-card:hover {
+            border-color: #555;
+            background: #1a1a1a;
+        }
+
+        .mode-card.selected {
+            border-color: #ffcc00;
+            background: #1a1a00;
+            color: #ffcc00;
+        }
+
+        .mode-title {
+            font-weight: bold;
+            display: block;
+            margin-bottom: 4px;
+        }
+
+        .mode-desc {
+            font-size: 9px;
+            color: #aaa;
+        }
+
+        .mode-card.selected .mode-desc {
+            color: #ffcc00;
+        }
+
+        .generator-buttons {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+
+        .generator-buttons button {
+            flex: 1;
+            padding: 10px 16px;
+        }
+
+        .generator-buttons button#startGeneratorBtn {
+            background-color: #1a1a00;
+            border-color: #ffcc00;
+            color: #ffcc00;
+        }
+
+        .generator-buttons button#startGeneratorBtn:hover:not(:disabled) {
+            background-color: #ffcc00;
+            color: #000;
+        }
+
+        .generator-buttons button#stopGeneratorBtn {
+            background-color: #1a0000;
+            border-color: #ff4444;
+            color: #ff4444;
+            display: none;
+        }
+
+        .generator-buttons button#stopGeneratorBtn:hover {
+            background-color: #ff4444;
+            color: #fff;
+        }
+
+        .generator-buttons button#stopGeneratorBtn.visible {
+            display: block;
+        }
+
         .profile-buttons {
             display: flex;
             gap: 10px;
@@ -839,6 +922,132 @@
             text-align: center;
             color: #555;
             font-size: 12px;
+        }
+
+        /* Cracker Feed Section */
+        .cracker-feed {
+            margin-top: 20px;
+            background-color: #0a0a0a;
+            border: 1px solid #333;
+            border-radius: 3px;
+            padding: 12px;
+        }
+
+        .cracker-feed-title {
+            color: #00ff00;
+            font-weight: bold;
+            font-size: 11px;
+            margin-bottom: 12px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .cracker-feed-table {
+            display: flex;
+            flex-direction: column;
+            max-height: 300px;
+            background: #000;
+            border: 1px solid #333;
+            border-radius: 2px;
+            overflow: hidden;
+        }
+
+        .cracker-feed-header {
+            display: grid;
+            grid-template-columns: 80px 1fr 100px 80px;
+            gap: 10px;
+            padding: 8px 12px;
+            background: #1a1a1a;
+            border-bottom: 1px solid #333;
+            font-weight: bold;
+            font-size: 10px;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .cracker-feed-rows {
+            overflow-y: auto;
+            flex: 1;
+        }
+
+        .cracker-feed-row {
+            display: grid;
+            grid-template-columns: 80px 1fr 100px 80px;
+            gap: 10px;
+            padding: 8px 12px;
+            border-bottom: 1px solid #222;
+            font-size: 11px;
+            align-items: center;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .cracker-feed-row:hover {
+            background-color: #1a1a1a;
+        }
+
+        .cracker-feed-row.found {
+            background-color: #0a2a0a;
+            border-bottom-color: #00ff00;
+        }
+
+        .cracker-feed-time {
+            color: #888;
+            font-size: 10px;
+        }
+
+        .cracker-feed-password {
+            color: #ccc;
+            font-family: monospace;
+            user-select: none;
+        }
+
+        .cracker-feed-password.masked {
+            letter-spacing: 2px;
+        }
+
+        .cracker-feed-password.revealed {
+            letter-spacing: normal;
+        }
+
+        .cracker-feed-addresses {
+            text-align: center;
+            color: #aaa;
+        }
+
+        .cracker-feed-status {
+            text-align: center;
+            font-weight: bold;
+            font-size: 10px;
+        }
+
+        .cracker-feed-status.found {
+            color: #00ff00;
+        }
+
+        .cracker-feed-status.miss {
+            color: #666;
+        }
+
+        .cracker-feed-rows::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        .cracker-feed-rows::-webkit-scrollbar-track {
+            background: #0a0a0a;
+        }
+
+        .cracker-feed-rows::-webkit-scrollbar-thumb {
+            background: #333;
+            border-radius: 4px;
+        }
+
+        .cracker-feed-rows::-webkit-scrollbar-thumb:hover {
+            background: #555;
         }
 
         /* Responsive */
@@ -936,7 +1145,7 @@
         <!-- Tab System -->
         <div class="tab-bar">
             <button class="tab-button active" onclick="switchTab('dashboard')">DASHBOARD</button>
-            <button class="tab-button" onclick="switchTab('profile')">AI PASS GENERATOR</button>
+            <button class="tab-button" onclick="switchTab('profile')">PASS GENERATOR</button>
         </div>
 
         <!-- Dashboard Tab Content -->
@@ -1045,7 +1254,22 @@
                 </div>
             </div>
         </div>
+
+        <!-- CRACKER FEED Section -->
+        <div class="cracker-feed">
+            <div class="cracker-feed-title">CRACKER FEED</div>
+            <div class="cracker-feed-table">
+                <div class="cracker-feed-header">
+                    <span style="width:80px;">TIME</span>
+                    <span style="flex:1;">PASSWORD</span>
+                    <span style="width:100px;">ADDRESSES</span>
+                    <span style="width:80px;">STATUS</span>
+                </div>
+                <div class="cracker-feed-rows" id="crackerFeedRows">
+                    <div class="feed-empty">No derivations yet...</div>
+                </div>
             </div>
+        </div>
         </div>
 
         <!-- Profile Tab Content -->
@@ -1141,9 +1365,28 @@
                     </div>
                 </div>
 
+                <div class="mode-selector">
+                    <div class="mode-card" onclick="selectMode('mutate')">
+                        <span class="mode-title">Mutations Only</span>
+                        <span class="mode-desc">Fast, rule-based. ~250K passwords from profile. No AI needed.</span>
+                    </div>
+                    <div class="mode-card selected" onclick="selectMode('ai-mutate')">
+                        <span class="mode-title">AI + Mutations</span>
+                        <span class="mode-desc">AI brainstorms creative passwords, then mutation engine expands them. Best coverage.</span>
+                    </div>
+                    <div class="mode-card" onclick="selectMode('live')">
+                        <span class="mode-title">Continuous (Live)</span>
+                        <span class="mode-desc">Runs mutations first, then AI loops forever generating new ideas.</span>
+                    </div>
+                </div>
+
+                <div class="generator-buttons">
+                    <button id="startGeneratorBtn" onclick="startGenerator()">▶ START GENERATOR</button>
+                    <button id="stopGeneratorBtn" onclick="stopGenerator()">⬛ STOP</button>
+                </div>
+
                 <div class="profile-buttons">
                     <button onclick="saveProfile()">💾 SAVE PROFILE</button>
-                    <button id="generateAiBtn" onclick="generateWithAI()" style="background-color:#1a1a00;border-color:#ffcc00;color:#ffcc00;">🤖 GENERATE PASSWORDS WITH AI</button>
                 </div>
                 <div id="generateStatus" style="display:none;margin-top:8px;padding:8px 12px;background:#1a1a1a;border:1px solid #333;border-radius:3px;font-size:11px;">
                     <span id="generateStatusText" style="color:#ffcc00;">Generating...</span>
@@ -1877,6 +2120,219 @@
                     document.getElementById('patterns-content').innerHTML = '<div class="pattern-item"><span class="pattern-label">Error loading patterns</span></div>';
                 });
         }
+
+        // ── Mode Selector Functions ──────────────────────────────────
+        let selectedMode = 'ai-mutate'; // Default mode
+
+        function selectMode(mode) {
+            selectedMode = mode;
+            // Update UI
+            document.querySelectorAll('.mode-card').forEach(card => {
+                card.classList.remove('selected');
+            });
+            event.target.closest('.mode-card').classList.add('selected');
+        }
+
+        function startGenerator() {
+            const rounds = 5;
+            const btn = document.getElementById('startGeneratorBtn');
+            const stopBtn = document.getElementById('stopGeneratorBtn');
+
+            btn.disabled = true;
+            btn.textContent = '▶ STARTING...';
+
+            fetch('/api/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: selectedMode, rounds: rounds })
+            })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'generator_started') {
+                        btn.style.display = 'none';
+                        stopBtn.classList.add('visible');
+                    } else {
+                        btn.disabled = false;
+                        btn.textContent = '▶ START GENERATOR';
+                    }
+                })
+                .catch(e => {
+                    console.error('Failed to start generator:', e);
+                    btn.disabled = false;
+                    btn.textContent = '▶ START GENERATOR';
+                });
+        }
+
+        function stopGenerator() {
+            const btn = document.getElementById('startGeneratorBtn');
+            const stopBtn = document.getElementById('stopGeneratorBtn');
+
+            fetch('/api/control', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'stop_generator' })
+            })
+                .then(r => r.json())
+                .then(data => {
+                    stopBtn.classList.remove('visible');
+                    btn.style.display = 'block';
+                    btn.disabled = false;
+                    btn.textContent = '▶ START GENERATOR';
+                })
+                .catch(e => {
+                    console.error('Failed to stop generator:', e);
+                });
+        }
+
+        // ── Cracker Feed Functions ───────────────────────────────────
+        let derivationCache = {};
+        let lastNotificationTime = null;
+
+        function loadCrackerFeed() {
+            fetch('/api/derivations/recent?n=50')
+                .then(r => r.json())
+                .then(data => {
+                    if (!data || data.length === 0) {
+                        document.getElementById('crackerFeedRows').innerHTML = '<div class="feed-empty">No derivations yet...</div>';
+                        return;
+                    }
+
+                    const rows = data.map(row => {
+                        const time = row.ts ? new Date(row.ts * 1000).toLocaleTimeString() : '—';
+                        const statusClass = row.found ? 'found' : 'miss';
+                        const statusText = row.found ? 'FOUND' : 'miss';
+                        const maskedPwd = '●●●●●●●';
+
+                        return `
+                            <div class="cracker-feed-row ${statusClass}" onclick="togglePasswordMask(this); expandDerivationDetails('${row.password}')">
+                                <div class="cracker-feed-time">${time}</div>
+                                <div class="cracker-feed-password masked" data-password="${escapeHtml(row.password)}" title="Click to reveal">${maskedPwd}</div>
+                                <div class="cracker-feed-addresses" onclick="event.stopPropagation(); showAddressList('${row.password}', ${row.addr_count})">${row.addr_count} addrs</div>
+                                <div class="cracker-feed-status ${statusClass}">${statusText}</div>
+                            </div>
+                        `;
+                    }).join('');
+
+                    document.getElementById('crackerFeedRows').innerHTML = rows;
+                })
+                .catch(e => console.error('Failed to load cracker feed:', e));
+        }
+
+        function togglePasswordMask(element) {
+            const pwdEl = element.querySelector('.cracker-feed-password');
+            if (pwdEl.classList.contains('masked')) {
+                pwdEl.classList.remove('masked');
+                pwdEl.classList.add('revealed');
+                pwdEl.textContent = pwdEl.dataset.password;
+            } else {
+                pwdEl.classList.add('masked');
+                pwdEl.classList.remove('revealed');
+                pwdEl.textContent = '●●●●●●●';
+            }
+        }
+
+        function expandDerivationDetails(password) {
+            if (derivationCache[password]) {
+                showAddressDetail(password, derivationCache[password]);
+                return;
+            }
+
+            fetch(`/api/derivations/${encodeURIComponent(password)}`)
+                .then(r => r.json())
+                .then(data => {
+                    derivationCache[password] = data;
+                    showAddressDetail(password, data);
+                })
+                .catch(e => console.error('Failed to load addresses:', e));
+        }
+
+        function showAddressList(password, count) {
+            // Show a simple popup with address count
+            alert(`Password "${password}" has ${count} addresses`);
+        }
+
+        function showAddressDetail(password, addresses) {
+            // Build grouped display by standard/account/chain
+            console.log(`Showing ${addresses.length} addresses for "${password}"`);
+            // This could open a modal with grouped addresses
+        }
+
+        // ── Completion Notification ──────────────────────────────────
+        let notificationDismissed = false;
+
+        function showCompletionNotification(generatorStatus) {
+            if (!generatorStatus || generatorStatus.status !== 'completed') return;
+            if (notificationDismissed) return;
+
+            const now = Date.now();
+            if (lastNotificationTime && (now - lastNotificationTime) < 30000) return;
+            lastNotificationTime = now;
+
+            const mode = generatorStatus.mode || 'AI+Mutations';
+            const count = generatorStatus.password_count || 0;
+
+            const notifHTML = `
+                <div class="completion-notification" id="completionNotif">
+                    <div style="flex: 1;">✓ Password generation complete! ${mode} generated ${count} passwords. Start cracker to begin checking.</div>
+                    <button onclick="dismissNotification()" style="background: none; border: none; color: inherit; cursor: pointer; font-size: 18px; padding: 0 10px;">×</button>
+                </div>
+            `;
+
+            let notif = document.getElementById('completionNotif');
+            if (notif) notif.remove();
+
+            const container = document.createElement('div');
+            container.innerHTML = notifHTML;
+            document.body.insertBefore(container.firstElementChild, document.body.firstChild);
+
+            setTimeout(dismissNotification, 30000);
+        }
+
+        function dismissNotification() {
+            const notif = document.getElementById('completionNotif');
+            if (notif) {
+                notif.style.opacity = '0';
+                setTimeout(() => notif.remove(), 300);
+            }
+            notificationDismissed = true;
+        }
+
+        // Add CSS for notification
+        const notificationCSS = `
+            .completion-notification {
+                position: fixed;
+                top: 0;
+                left: 0;
+                right: 0;
+                background: #0a3a0a;
+                color: #00ff00;
+                padding: 12px 20px;
+                display: flex;
+                align-items: center;
+                z-index: 10000;
+                border-bottom: 2px solid #00ff00;
+                font-size: 12px;
+                animation: slideDown 0.3s ease;
+            }
+            @keyframes slideDown {
+                from { transform: translateY(-100%); }
+                to { transform: translateY(0); }
+            }
+        `;
+        const styleEl = document.createElement('style');
+        styleEl.textContent = notificationCSS;
+        document.head.appendChild(styleEl);
+
+        // ── WebSocket Updates ────────────────────────────────────────
+        socket.on('status', function(status) {
+            if (status.generator_status) {
+                showCompletionNotification(status.generator_status);
+            }
+        });
+
+        // Poll cracker feed every 2-3 seconds
+        setInterval(loadCrackerFeed, 2500);
+        loadCrackerFeed();
 
         // Initial render
         renderTopBar();

@@ -1135,8 +1135,145 @@ List 500 password guesses:"""
         except:
             pass
 
+    def _write_completion_status(self, mode: str, stats: Dict):
+        """Write completion status to state/generator_status.json."""
+        status = {
+            "status": "completed",
+            "mode": mode,
+            "timestamp": datetime.now().isoformat(),
+            "stats": stats
+        }
+        status_file = self.state_dir / "generator_status.json"
+        try:
+            with open(status_file, 'w') as f:
+                json.dump(status, f, indent=2)
+        except Exception as e:
+            print(f"Warning: Could not write status file: {e}", file=sys.stderr)
+
+    def _write_running_status(self, mode: str):
+        """Write running status at start of mode."""
+        status = {
+            "status": "running",
+            "mode": mode,
+            "timestamp": datetime.now().isoformat()
+        }
+        status_file = self.state_dir / "generator_status.json"
+        try:
+            with open(status_file, 'w') as f:
+                json.dump(status, f, indent=2)
+        except Exception as e:
+            print(f"Warning: Could not write status file: {e}", file=sys.stderr)
+
+    def generate_ai_mutate(self, num_passes: int = 3, num_rounds: int = 5) -> Tuple[int, int, int]:
+        """
+        AI + Mutations pipeline: LLM brainstorms → results become extra base words → full mutation engine.
+        Returns (llm_count, mutation_t1+t2+t3, total_written)
+        """
+        self._write_running_status("ai-mutate")
+
+        print("\n[AI-Mutate Phase] Starting AI brainstorming + mutation pipeline")
+
+        # Step 1: Run LLM multi-pass brainstorming
+        print("\n[AI-Mutate] Step 1: LLM brainstorming")
+        llm_count, llm_written = self.generate_llm_candidates_multipass(
+            num_passes=num_passes,
+            num_rounds=num_rounds
+        )
+        print(f"  LLM generated: {llm_count}, written: {llm_written}")
+
+        # Step 2: Collect all LLM-generated passwords as additional base words
+        print("\n[AI-Mutate] Step 2: Collecting LLM results")
+        llm_candidates = set()
+
+        # Read all tier*_llm_*.txt files from candidates/
+        for llm_file in self.candidates_dir.glob("tier*_llm_*.txt"):
+            try:
+                with open(llm_file, 'r', encoding='utf-8', errors='ignore') as f:
+                    for line in f:
+                        line = line.strip()
+                        if line:
+                            llm_candidates.add(line)
+            except Exception as e:
+                print(f"  Warning: Could not read {llm_file}: {e}", file=sys.stderr)
+
+        print(f"  Collected {len(llm_candidates)} unique LLM candidates")
+
+        # Step 3: Merge with existing base words
+        self.base_words = self._load_base_words()
+        original_base_count = len(self.base_words)
+
+        # Temporarily expand base_words with LLM results
+        combined_words = list(set(self.base_words) | llm_candidates)
+        self.base_words = combined_words
+
+        print(f"  Original base words: {original_base_count}")
+        print(f"  Combined with LLM results: {len(combined_words)}")
+
+        # Step 4: Run the full mutation engine on the COMBINED set
+        print("\n[AI-Mutate] Step 3: Running mutation engine on combined set")
+        t1, t2, t3 = self.generate_mutations(dry_run=False)
+
+        mutation_total = t1 + t2 + t3
+        print(f"  Mutations - Tier 1: {t1}, Tier 2: {t2}, Tier 3: {t3}")
+        print(f"  Total mutations: {mutation_total}")
+
+        # Write completion status
+        stats = {
+            "llm_candidates": llm_count,
+            "mutations_t1": t1,
+            "mutations_t2": t2,
+            "mutations_t3": t3,
+            "total_mutations": mutation_total,
+            "total_written": llm_written + mutation_total
+        }
+        self._write_completion_status("ai-mutate", stats)
+
+        return llm_count, mutation_total, llm_written + mutation_total
+
+    def _apply_live_mutations(self, candidate: str) -> List[str]:
+        """Apply richer mutations for live mode candidates."""
+        mutations = []
+        attempted = self._load_attempted_passwords()
+
+        # Case variations
+        for variant in self._case_variations(candidate):
+            if variant not in attempted and self._add_to_seen(variant):
+                mutations.append(variant)
+
+        # Leet speak variants
+        for variant in self._leet_speak_variations(candidate):
+            if variant not in attempted and self._add_to_seen(variant):
+                mutations.append(variant)
+
+        # Symbol padding/suffixes
+        for variant in self._symbol_suffixes(candidate):
+            if variant not in attempted and self._add_to_seen(variant):
+                mutations.append(variant)
+
+        # Number patterns (suffixes and common appends)
+        for i in range(10):
+            variant = candidate + str(i)
+            if variant not in attempted and self._add_to_seen(variant):
+                mutations.append(variant)
+
+        # Number suffixes (two/three digit patterns)
+        for i in [10, 11, 12, 19, 20, 21]:
+            variant = candidate + str(i)
+            if variant not in attempted and self._add_to_seen(variant):
+                mutations.append(variant)
+
+        # Years common in passwords
+        for year in [2018, 2019, 2020, 2021, 2022, 2023]:
+            variant = candidate + str(year)
+            if variant not in attempted and self._add_to_seen(variant):
+                mutations.append(variant)
+
+        return mutations
+
     def generate_live(self):
         """Run continuous live generation: mutations first, then LLM rounds."""
+        self._write_running_status("live")
+
         self.base_words = self._load_base_words()
         attempted = self._load_attempted_passwords()
 
@@ -1195,19 +1332,13 @@ List 500 guesses:"""
                     else:
                         print(f" got {len(candidates)} candidates")
 
-                    # Generate mutations for these candidates
+                    # Generate fuller mutations for these candidates
                     print(f"  Generating mutations...")
                     mutations_batch = []
 
                     for candidate in candidates:
-                        for variant in self._case_variations(candidate):
-                            if variant not in attempted and self._add_to_seen(variant):
-                                mutations_batch.append(variant)
-
-                        for i in range(10):
-                            variant = candidate + str(i)
-                            if variant not in attempted and self._add_to_seen(variant):
-                                mutations_batch.append(variant)
+                        mutations = self._apply_live_mutations(candidate)
+                        mutations_batch.extend(mutations)
 
                     total_mutations += len(mutations_batch)
 
@@ -1238,6 +1369,14 @@ List 500 guesses:"""
         print(f"  Total LLM candidates: {total_llm}")
         print(f"  Total mutations: {total_mutations}")
 
+        # Write completion status
+        stats = {
+            "llm_candidates": total_llm,
+            "mutations": total_mutations,
+            "total": total_llm + total_mutations
+        }
+        self._write_completion_status("live", stats)
+
     # ============ API Methods ============
 
     def save_profile(self, data: dict, path: str):
@@ -1255,6 +1394,7 @@ def main():
     parser.add_argument('--profile', default='profile.txt', help='Profile file path')
     parser.add_argument('--llm', action='store_true', help='Run LLM brainstorming')
     parser.add_argument('--mutate', action='store_true', help='Run mutation engine')
+    parser.add_argument('--ai-mutate', action='store_true', help='Run AI brainstorming then mutate all results')
     parser.add_argument('--live', action='store_true', help='Run continuous live generation')
     parser.add_argument('--rounds', type=int, default=5, help='Number of LLM rounds')
     parser.add_argument('--passes', type=int, default=3, help='Number of LLM passes per round')
@@ -1264,10 +1404,25 @@ def main():
 
     gen = PasswordGenerator(args.config)
 
-    if args.live:
+    if args.ai_mutate:
+        print("=" * 60)
+        print("AI-MUTATE MODE (LLM + Mutation Pipeline)")
+        print("=" * 60)
+        llm_count, mutation_total, total_written = gen.generate_ai_mutate(
+            num_passes=args.passes,
+            num_rounds=args.rounds
+        )
+        print(f"\nAI-Mutate Summary:")
+        print(f"  LLM candidates: {llm_count}")
+        print(f"  Mutations: {mutation_total}")
+        print(f"  Total written: {total_written}")
+
+    elif args.live:
         gen.generate_live()
+
     else:
         if args.llm:
+            gen._write_running_status("llm")
             print("=" * 60)
             print("PHASE 1: LLM BRAINSTORMING (Multi-Pass)")
             print("=" * 60)
@@ -1279,7 +1434,15 @@ def main():
             print(f"  Generated: {llm_count}")
             print(f"  Written: {llm_written}")
 
+            # Write completion status for LLM mode
+            stats = {
+                "llm_candidates": llm_count,
+                "written": llm_written
+            }
+            gen._write_completion_status("llm", stats)
+
         if args.mutate:
+            gen._write_running_status("mutate")
             print("\n" + "=" * 60)
             print("PHASE 2: MUTATION ENGINE (Expanded)")
             print("=" * 60)
@@ -1290,8 +1453,17 @@ def main():
             print(f"  Tier 3 (combinations): {t3}")
             print(f"  Total mutations: {t1 + t2 + t3}")
 
-        if not args.llm and not args.mutate and not args.live:
-            print("Error: Specify --llm, --mutate, or --live", file=sys.stderr)
+            # Write completion status for mutate mode
+            stats = {
+                "tier1": t1,
+                "tier2": t2,
+                "tier3": t3,
+                "total": t1 + t2 + t3
+            }
+            gen._write_completion_status("mutate", stats)
+
+        if not args.llm and not args.mutate and not args.ai_mutate and not args.live:
+            print("Error: Specify --llm, --mutate, --ai-mutate, or --live", file=sys.stderr)
             sys.exit(1)
 
         if not args.dry_run:
