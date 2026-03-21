@@ -209,6 +209,8 @@ class LLMMonitor:
         self.running = False
         self.lock = threading.Lock()
         self.last_tok_pred = 0
+        self._was_generating = False
+        self._last_speed_gen = None
 
     def _get_base_url(self) -> Optional[str]:
         """Extract base URL from llm config."""
@@ -261,7 +263,14 @@ class LLMMonitor:
         return 0.0
 
     def _poll_llm(self):
-        """Poll the LLM server and update state."""
+        """Poll the LLM server (health, slots, metrics, models) and update state.
+
+        Queries 4 endpoints following the CSM Monitor pattern:
+        - /health  — basic up/down + slot counts (if available)
+        - /slots   — per-slot status, model name, progress (n_decoded/n_predict)
+        - /metrics — Prometheus speed gauges + cumulative token counters
+        - /v1/models — model name fallback
+        """
         base_url = self._get_base_url()
         if not base_url:
             if not self._warned_no_endpoint:
@@ -272,75 +281,177 @@ class LLMMonitor:
             return
 
         try:
-            # Poll health endpoint
+            # 1. Health check (fast, lightweight)
             health_url = f"{base_url}/health"
             health_resp = requests.get(health_url, timeout=2)
             health_resp.raise_for_status()
             health = health_resp.json()
 
-            # Poll metrics endpoint
-            metrics_url = f"{base_url}/metrics"
-            metrics_resp = requests.get(metrics_url, timeout=2)
-            metrics_resp.raise_for_status()
-            metrics_text = metrics_resp.text
-            metrics = self._parse_prometheus_metrics(metrics_text)
+            status = "idle"
+            total_slots = 0
+            busy_slots = 0
+            model_name = None
+
+            # /health may have slots_idle/slots_processing (newer llama.cpp)
+            if isinstance(health, dict):
+                if "slots_idle" in health:
+                    idle = health.get("slots_idle", 0)
+                    processing = health.get("slots_processing", 0)
+                    total_slots = idle + processing
+                    busy_slots = processing
+                    if processing > 0:
+                        status = "generating"
+
+            # 2. Slots endpoint — primary source for model, progress, busy/idle
+            active_n_decoded = 0
+            total_n_predict = 0
+            try:
+                slots_resp = requests.get(f"{base_url}/slots", timeout=2)
+                if slots_resp.status_code == 200:
+                    slots_data = slots_resp.json()
+                    slots = slots_data if isinstance(slots_data, list) else slots_data.get("slots", [])
+
+                    if slots:
+                        total_slots = len(slots)
+                        busy_slots = 0
+                        any_processing = False
+
+                        for slot in slots:
+                            # Check if slot is processing
+                            is_busy = False
+                            if "is_processing" in slot:
+                                is_busy = bool(slot["is_processing"])
+                            else:
+                                state = slot.get("state")
+                                is_busy = state == 1 or state == "processing"
+
+                            if is_busy:
+                                busy_slots += 1
+                                any_processing = True
+
+                            # Model name from slot
+                            if not model_name:
+                                m = slot.get("model") or slot.get("common", {}).get("model")
+                                if m:
+                                    m = str(m)
+                                    if "/" in m:
+                                        m = m.rsplit("/", 1)[-1]
+                                    if "\\" in m:
+                                        m = m.rsplit("\\", 1)[-1]
+                                    model_name = m
+
+                            # n_decoded for progress
+                            next_token = slot.get("next_token")
+                            n_decoded = 0
+                            if isinstance(next_token, list) and next_token:
+                                n_decoded = next_token[0].get("n_decoded", 0)
+                            elif isinstance(next_token, dict):
+                                n_decoded = next_token.get("n_decoded", 0)
+                            if not n_decoded:
+                                n_decoded = slot.get("n_decoded", 0)
+
+                            # n_predict from params
+                            params = slot.get("params", {})
+                            n_predict = slot.get("n_predict") or params.get("n_predict") or 0
+
+                            if is_busy:
+                                active_n_decoded += n_decoded
+                                total_n_predict += n_predict
+
+                        if any_processing:
+                            status = "generating"
+            except Exception as e:
+                logger.debug(f"Slots endpoint unavailable: {e}")
+
+            # 3. Model name fallback from /v1/models
+            if not model_name:
+                try:
+                    models_resp = requests.get(f"{base_url}/v1/models", timeout=2)
+                    if models_resp.status_code == 200:
+                        models_data = models_resp.json()
+                        model_list = models_data.get("data", [])
+                        for m in model_list:
+                            mid = m.get("id") if isinstance(m, dict) else m
+                            if mid:
+                                model_name = str(mid)
+                                break
+                except Exception as e:
+                    logger.debug(f"Models endpoint unavailable: {e}")
+
+            # 4. Metrics — speed gauges + cumulative counters
+            speed_gen = 0.0
+            speed_pp = 0.0
+            tok_pred = 0
+            tok_eval = 0
+            try:
+                metrics_resp = requests.get(f"{base_url}/metrics", timeout=2)
+                if metrics_resp.status_code == 200:
+                    metrics = self._parse_prometheus_metrics(metrics_resp.text)
+
+                    speed_gen = self._extract_metric(metrics, [
+                        "llamacpp:predicted_tokens_seconds",
+                        "llama_predicted_tokens_seconds"
+                    ])
+                    speed_pp = self._extract_metric(metrics, [
+                        "llamacpp:prompt_tokens_seconds",
+                        "llamacpp:prompt_eval_tokens_seconds",
+                        "llama_prompt_tokens_seconds",
+                        "llama_prompt_eval_tokens_seconds"
+                    ])
+                    tok_pred = int(self._extract_metric(metrics, [
+                        "llamacpp:tokens_predicted_total",
+                        "llama_tokens_predicted_total",
+                        "llamacpp:predicted_tokens_total",
+                        "llama_predicted_tokens_total"
+                    ]))
+                    tok_eval = int(self._extract_metric(metrics, [
+                        "llamacpp:tokens_evaluated_total",
+                        "llama_tokens_evaluated_total",
+                        "llamacpp:tokens_eval_total",
+                        "llama_tokens_eval_total",
+                        "llamacpp:prompt_tokens_total",
+                        "llama_prompt_tokens_total"
+                    ]))
+            except Exception as e:
+                logger.debug(f"Metrics endpoint unavailable: {e}")
+
+            # Calculate progress
+            gen_progress = 0.0
+            if status == "generating" and total_n_predict > 0 and active_n_decoded > 0:
+                gen_progress = round(min(1.0, active_n_decoded / total_n_predict), 3)
 
             with self.lock:
-                # Update from health endpoint
-                if "n_slot_free" in health:
-                    self.llm_state["total_slots"] = health.get("n_slot", health.get("n_slot_free", 1))
-
-                # Determine status from slot usage
-                idle_slots = health.get("slots_idle", 0)
-                busy_slots = self.llm_state.get("total_slots", 1) - idle_slots
-                self.llm_state["busy_slots"] = max(0, busy_slots)
-
-                if self.llm_state["busy_slots"] > 0:
-                    self.llm_state["status"] = "generating"
-                else:
-                    self.llm_state["status"] = "idle"
-
-                # Extract model name
-                if "model" in health:
-                    self.llm_state["model"] = health["model"]
-
-                # Parse metrics
-                speed_gen = self._extract_metric(metrics, [
-                    "llamacpp:predicted_tokens_seconds",
-                    "llama_predicted_tokens_seconds"
-                ])
+                self.llm_state["status"] = status
+                self.llm_state["model"] = model_name
+                self.llm_state["total_slots"] = total_slots
+                self.llm_state["busy_slots"] = busy_slots
                 self.llm_state["speed_gen"] = speed_gen
-
-                speed_pp = self._extract_metric(metrics, [
-                    "llamacpp:prompt_eval_tokens_seconds",
-                    "llama_prompt_eval_tokens_seconds"
-                ])
                 self.llm_state["speed_pp"] = speed_pp
-
-                tok_pred = int(self._extract_metric(metrics, [
-                    "llamacpp:tokens_predicted_total",
-                    "llama_tokens_predicted_total"
-                ]))
-                self.llm_state["tok_pred"] = tok_pred
-
-                tok_eval = int(self._extract_metric(metrics, [
-                    "llamacpp:tokens_eval_total",
-                    "llama_tokens_eval_total"
-                ]))
+                self.llm_state["tok_pred"] = active_n_decoded if status == "generating" else tok_pred
                 self.llm_state["tok_eval"] = tok_eval
+                self.llm_state["n_predict"] = total_n_predict
+                self.llm_state["progress"] = gen_progress
 
-                # Detect completion (counter delta)
-                if self.last_tok_pred > 0 and tok_pred < self.last_tok_pred:
-                    # Counter reset or generation completed
-                    if self.llm_state["status"] == "idle":
+                # Detect completed runs via counter delta
+                if self.last_tok_pred > 0 and tok_pred > self.last_tok_pred:
+                    if status == "idle" and self._was_generating:
+                        delta = tok_pred - self.last_tok_pred
                         self.llm_state["recent_runs"].append({
                             "timestamp": datetime.now().isoformat(),
-                            "tokens": self.last_tok_pred,
+                            "tokens": delta,
+                            "speed": self._last_speed_gen if self._last_speed_gen else speed_gen,
                         })
                         if len(self.llm_state["recent_runs"]) > 10:
                             self.llm_state["recent_runs"] = self.llm_state["recent_runs"][-10:]
 
-                self.last_tok_pred = tok_pred
+                # Save state for next poll
+                if status == "generating" and speed_gen > 0:
+                    self._last_speed_gen = speed_gen
+                self._was_generating = (status == "generating")
+
+                # Only update baseline when idle
+                if status != "generating":
+                    self.last_tok_pred = tok_pred
 
         except requests.exceptions.RequestException as e:
             with self.lock:
