@@ -104,7 +104,7 @@ class ProfileParser:
             with open(output_file, 'w', encoding='utf-8') as f:
                 # If data is a dict with sections, write as structured format
                 if isinstance(data, dict):
-                    for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "priority_roots", "other"]:
+                    for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "priority_roots", "custom_subs", "other"]:
                         items = data.get(section_name, [])
                         if items:
                             f.write(f"[{section_name}]\n")
@@ -221,6 +221,7 @@ class PasswordGenerator:
         self.seen_passwords: Set[str] = set()
         self.base_words: List[str] = []
         self.priority_roots: List[str] = []
+        self.custom_subs: Dict[str, List[str]] = {}  # e.g. {'a': ['4'], 'g': ['9']}
         self.profile_data: Dict[str, List[str]] = {}
         self.password_patterns: Dict = {}
         self.llm_config = self.config.get("llm", {})
@@ -250,6 +251,25 @@ class PasswordGenerator:
         self.priority_roots = self.profile_data.get("priority_roots", [])
         if self.priority_roots:
             print(f"  [Priority] {len(self.priority_roots)} priority roots: {self.priority_roots}")
+
+        # Load custom substitutions (e.g. "a=4", "g=9")
+        raw_subs = self.profile_data.get("custom_subs", [])
+        self.custom_subs = {}
+        for entry in raw_subs:
+            # Parse "a=4" or "a→4" or "a:4" formats
+            for sep in ['=', '→', ':', '-']:
+                if sep in entry:
+                    parts = entry.split(sep, 1)
+                    key = parts[0].strip().lower()
+                    val = parts[1].strip()
+                    if key and val:
+                        if key not in self.custom_subs:
+                            self.custom_subs[key] = []
+                        if val not in self.custom_subs[key]:
+                            self.custom_subs[key].append(val)
+                    break
+        if self.custom_subs:
+            print(f"  [Custom Subs] {self.custom_subs}")
 
         # Collect all words from all sections
         for section_name in ["passwords", "names", "dates", "cities", "brands", "hobbies", "pets", "other"]:
@@ -878,7 +898,7 @@ CRITICAL FORMAT RULES:
             yield alt
 
     def _leet_speak_variations(self, word: str) -> Generator[str, None, None]:
-        """Generate leetspeak variations."""
+        """Generate leetspeak variations (built-in + user custom substitutions)."""
         leet_map = {
             'a': ['@', '4'],
             'e': ['3'],
@@ -888,6 +908,15 @@ CRITICAL FORMAT RULES:
             't': ['7'],
             'b': ['8'],
         }
+
+        # Merge user's custom substitutions
+        for key, vals in self.custom_subs.items():
+            if key in leet_map:
+                for v in vals:
+                    if v not in leet_map[key]:
+                        leet_map[key].append(v)
+            else:
+                leet_map[key] = list(vals)
 
         positions = []
         replacements = []

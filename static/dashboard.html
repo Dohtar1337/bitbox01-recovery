@@ -1396,6 +1396,11 @@
                             <textarea class="form-textarea" id="known-passwords" rows="3" placeholder="One per line (e.g., OldPass123!)"></textarea>
                         </div>
                         <div class="form-group">
+                            <label class="form-label">My Substitutions</label>
+                            <textarea class="form-textarea" id="custom-subs" rows="2" placeholder="One per line (e.g., a=4, s=$, e=3)" style="font-family:'Courier New',monospace;"></textarea>
+                            <div style="color:#666; font-size:10px; margin-top:3px;">Already built-in: a→@,4 e→3 i→1,! o→0 s→5,$ t→7 b→8</div>
+                        </div>
+                        <div class="form-group">
                             <label class="form-label">Names</label>
                             <textarea class="form-textarea" id="names" rows="3" placeholder="First names, nicknames, usernames"></textarea>
                         </div>
@@ -2051,6 +2056,7 @@
                     if (data.sections) {
                         // Populate structured mode
                         document.getElementById('priority-roots').value = (data.sections.priority_roots || []).join('\n');
+                        document.getElementById('custom-subs').value = (data.sections.custom_subs || []).join('\n');
                         document.getElementById('known-passwords').value = (data.sections.passwords || []).join('\n');
                         document.getElementById('names').value = (data.sections.names || []).join('\n');
                         document.getElementById('dates').value = (data.sections.dates || []).join('\n');
@@ -2080,6 +2086,7 @@
                 // Collect from structured mode
                 const sections = {
                     priority_roots: document.getElementById('priority-roots').value.split('\n').filter(l => l.trim()),
+                    custom_subs: document.getElementById('custom-subs').value.split('\n').filter(l => l.trim()),
                     passwords: document.getElementById('known-passwords').value.split('\n').filter(l => l.trim()),
                     names: document.getElementById('names').value.split('\n').filter(l => l.trim()),
                     dates: document.getElementById('dates').value.split('\n').filter(l => l.trim()),
