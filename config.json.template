@@ -46,8 +46,19 @@
     },
 
     "llm": {
-        "endpoint": "http://localhost:8081/v1/chat/completions",
-        "model": "qwen",
+        "backends": [
+            {
+                "type": "llamacpp",
+                "endpoint": "http://localhost:8081/v1/chat/completions",
+                "model": "local-model"
+            },
+            {
+                "type": "openrouter",
+                "endpoint": "https://openrouter.ai/api/v1/chat/completions",
+                "model": "mistralai/mistral-small-3.1-24b-instruct",
+                "api_key": "YOUR_OPENROUTER_API_KEY"
+            }
+        ],
         "temperature": 0.85,
         "max_tokens": 2000
     }

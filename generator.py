@@ -206,102 +206,6 @@ class PasswordPatternAnalyzer:
         return ''.join(result)
 
 
-class PasswordDecomposer:
-    """Decompose known passwords into root words and suffix/prefix patterns.
-
-    Given passwords like Samsung!1, Samsung123, Samsung1234:
-    - Extracts root words: Samsung, samsung
-    - Extracts suffixes: !1, 123, 1234
-    - Extracts prefixes: (none in this case)
-    - Identifies structures: Word+NumberSymbol, Word+Number
-    """
-
-    @staticmethod
-    def _find_alpha_boundary(s: str, from_start: bool = True) -> int:
-        """Find where contiguous alpha characters end.
-
-        from_start=True:  scans left-to-right, returns index of first non-alpha char
-                          e.g., "Samsung!1" -> 7  (s[:7]="Samsung", s[7:]="!1")
-        from_start=False: scans right-to-left, returns index of last non-alpha char + 1
-                          e.g., "123Samsung" -> 3  (s[:3]="123", s[3:]="Samsung")
-        """
-        if from_start:
-            for i, c in enumerate(s):
-                if not c.isalpha():
-                    return i
-            return len(s)  # All alpha
-        else:
-            for i in range(len(s) - 1, -1, -1):
-                if not s[i].isalpha():
-                    return i + 1
-            return 0  # All alpha
-
-    @staticmethod
-    def decompose(passwords: List[str]) -> Dict:
-        """Decompose passwords into roots and affixes."""
-        roots = set()
-        suffixes = set()
-        prefixes = set()
-
-        for pwd in passwords:
-            if not pwd or len(pwd) < 3:
-                continue
-
-            # --- Suffix extraction (most common: Word + suffix) ---
-            # Find where leading alpha chars end: "Samsung!1" -> boundary=7
-            boundary = PasswordDecomposer._find_alpha_boundary(pwd, from_start=True)
-            if boundary >= 3 and boundary < len(pwd):
-                root = pwd[:boundary]
-                suffix = pwd[boundary:]
-                roots.add(root)
-                roots.add(root.lower())
-                roots.add(root.capitalize())
-                if len(suffix) <= 8:
-                    suffixes.add(suffix)
-
-            # --- Prefix extraction (less common: prefix + Word) ---
-            # Find where trailing alpha chars start: "123Samsung" -> boundary=3
-            boundary2 = PasswordDecomposer._find_alpha_boundary(pwd, from_start=False)
-            if boundary2 > 0 and (len(pwd) - boundary2) >= 3:
-                prefix = pwd[:boundary2]
-                root = pwd[boundary2:]
-                if len(prefix) <= 6:
-                    prefixes.add(prefix)
-                    roots.add(root)
-                    roots.add(root.lower())
-                    roots.add(root.capitalize())
-
-            # --- Mixed patterns like "Samsung123!A" ---
-            # Split on transitions between alpha and non-alpha runs
-            parts = re.findall(r'[A-Za-z]+|[^A-Za-z]+', pwd)
-            if len(parts) >= 2:
-                # First alpha run of 3+ chars is likely the root
-                for part in parts:
-                    if part.isalpha() and len(part) >= 3:
-                        roots.add(part)
-                        roots.add(part.lower())
-                        roots.add(part.capitalize())
-                # Non-alpha runs are suffix/prefix material
-                for j, part in enumerate(parts):
-                    if not part.isalpha() and len(part) <= 8:
-                        if j == 0:
-                            prefixes.add(part)
-                        else:
-                            suffixes.add(part)
-
-            # Also add the full password as a word if it's all alpha
-            if pwd.isalpha() and len(pwd) >= 3:
-                roots.add(pwd)
-                roots.add(pwd.lower())
-                roots.add(pwd.capitalize())
-
-        return {
-            "roots": sorted(roots),
-            "suffixes": sorted(suffixes),
-            "prefixes": sorted(prefixes),
-        }
-
-
 class PasswordGenerator:
     def __init__(self, config_path: str = "config.json"):
         self.config = self._load_config(config_path)
@@ -320,9 +224,6 @@ class PasswordGenerator:
         self.password_patterns: Dict = {}
         self.llm_config = self.config.get("llm", {})
         self.prompt_mode = 'direct'  # Can be 'direct' or 'abstract'
-        self.extracted_roots: List[str] = []
-        self.extracted_suffixes: List[str] = []
-        self.extracted_prefixes: List[str] = []
 
     def _load_config(self, config_path: str) -> Dict:
         """Load configuration from JSON file."""
@@ -352,36 +253,7 @@ class PasswordGenerator:
         if self.profile_data.get("passwords"):
             self.password_patterns = PasswordPatternAnalyzer.analyze(self.profile_data["passwords"])
 
-        # Decompose known passwords into roots and suffixes
-        if self.profile_data.get("passwords"):
-            decomposed = PasswordDecomposer.decompose(self.profile_data["passwords"])
-            self.extracted_roots = decomposed["roots"]
-            self.extracted_suffixes = decomposed["suffixes"]
-            self.extracted_prefixes = decomposed["prefixes"]
-
-            # Add extracted roots to base words
-            for root in self.extracted_roots:
-                if root not in words:
-                    words.append(root)
-
-            print(f"  [Decomposer] Extracted {len(self.extracted_roots)} roots, "
-                  f"{len(self.extracted_suffixes)} suffixes, "
-                  f"{len(self.extracted_prefixes)} prefixes from known passwords")
-            print(f"  [Decomposer] Roots: {sorted(self.extracted_roots)}")
-            print(f"  [Decomposer] Suffixes: {sorted(self.extracted_suffixes)}")
-            print(f"  [Decomposer] Prefixes: {sorted(self.extracted_prefixes)}")
-
-            # Save decomposition to file for inspection
-            decomp_file = self.state_dir / "decomposed.json"
-            try:
-                with open(decomp_file, 'w') as f:
-                    json.dump(decomposed, f, indent=2)
-            except:
-                pass
-        else:
-            self.extracted_roots = []
-            self.extracted_suffixes = []
-            self.extracted_prefixes = []
+        # Note: Password decomposition removed — LLM handles pattern analysis better
 
         # Fallback: Load from passwords.csv if profile didn't provide passwords
         if not words or not self.profile_data.get("passwords"):
@@ -669,11 +541,6 @@ class PasswordGenerator:
 
         if self.profile_data.get("pets"):
             lines.append(f"PETS: {', '.join(self.profile_data['pets'])}")
-
-        if self.extracted_suffixes:
-            lines.append(f"Suffix patterns I commonly use: {', '.join(self.extracted_suffixes[:20])}")
-        if self.extracted_prefixes:
-            lines.append(f"Prefix patterns I commonly use: {', '.join(self.extracted_prefixes[:10])}")
 
         return "\n".join(lines)
 
@@ -980,14 +847,6 @@ CRITICAL FORMAT RULES:
 
     def _number_suffixes(self, word: str) -> Generator[str, None, None]:
         """Generate candidates with number suffixes."""
-        # Priority: user's actual suffixes from known passwords
-        for suffix in self.extracted_suffixes:
-            yield word + suffix
-
-        # Priority: user's actual prefixes as suffixes too (cross-apply)
-        for prefix in self.extracted_prefixes:
-            yield word + prefix
-
         # Single digits
         for i in range(10):
             yield word + str(i)
@@ -1011,10 +870,6 @@ CRITICAL FORMAT RULES:
 
     def _number_prefixes(self, word: str) -> Generator[str, None, None]:
         """Generate candidates with number prefixes."""
-        # Priority: user's actual prefixes from known passwords
-        for prefix in self.extracted_prefixes:
-            yield prefix + word
-
         # Single digits
         for i in range(10):
             yield str(i) + word
@@ -1029,12 +884,6 @@ CRITICAL FORMAT RULES:
 
     def _symbol_suffixes(self, word: str) -> Generator[str, None, None]:
         """Generate candidates with symbol suffixes."""
-        # Priority: user's extracted suffixes containing symbols
-        for suffix in self.extracted_suffixes:
-            if any(not c.isalnum() for c in suffix):
-                yield word + suffix
-
-        # Then generic patterns...
         symbols = ['!', '!!', '?', '#', '@', '$', '*', '.', '_', '!@', '!@#', '!1', '1!', '!A', 'A!']
         for sym in symbols:
             yield word + sym
@@ -1168,19 +1017,6 @@ CRITICAL FORMAT RULES:
         for pattern in patterns:
             yield pattern
 
-    def _extracted_suffix_combos(self, word: str) -> Generator[str, None, None]:
-        """Apply all extracted suffixes/prefixes from known passwords to word."""
-        variants = [word, word.lower(), word.upper(), word.capitalize()]
-        for variant in variants:
-            for suffix in self.extracted_suffixes:
-                yield variant + suffix
-            for prefix in self.extracted_prefixes:
-                yield prefix + variant
-            # Also combine prefix + word + suffix
-            for prefix in self.extracted_prefixes:
-                for suffix in self.extracted_suffixes:
-                    yield prefix + variant + suffix
-
     def mutation_generator(self, words: List[str]) -> Generator[Tuple[str, str], None, None]:
         """
         Generate mutations for all base words.
@@ -1188,12 +1024,6 @@ CRITICAL FORMAT RULES:
         """
         if not words:
             return
-
-        # 0. Extracted pattern combos (highest priority - from user's known passwords)
-        for word in words:
-            for variant in self._extracted_suffix_combos(word):
-                if self._is_valid_password(variant) and self._add_to_seen(variant):
-                    yield variant, "extracted_combo"
 
         # 1. Case variations
         for word in words:
