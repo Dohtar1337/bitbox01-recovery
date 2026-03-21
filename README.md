@@ -4,6 +4,7 @@ GPU-accelerated password recovery tool for BitBox01 (Digital Bitbox) hardware wa
 
 Built for recovering access to a BitBox01 wallet when you've forgotten the device password but still have the backup SD card files.
 
+![BitBox Recovery 1](BitBoxRecovery1.png)
 ---
 
 ## Table of Contents
