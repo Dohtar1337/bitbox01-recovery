@@ -737,6 +737,19 @@ CRITICAL FORMAT RULES:
 - Do NOT use bullet points
 - Start outputting immediately with no preamble"""
 
+    def _write_progress(self, status_file: Path, status: str, mode: str, progress: Dict):
+        """Write generator progress to status file for dashboard."""
+        try:
+            with open(status_file, 'w') as f:
+                json.dump({
+                    "status": status,
+                    "mode": mode,
+                    "timestamp": datetime.now().isoformat(),
+                    "progress": progress,
+                }, f)
+        except:
+            pass
+
     def generate_llm_candidates_multipass(self, num_passes: int = 3, num_rounds: int = 5) -> Tuple[int, int]:
         """Generate candidates via multi-pass LLM brainstorming."""
         self.base_words = self._load_base_words()
@@ -748,13 +761,25 @@ CRITICAL FORMAT RULES:
         total_llm = 0
         total_written = 0
 
-        print(f"\n[LLM Phase] Using {num_passes} passes per round for multi-pass reflection")
+        print(f"\n[LLM Phase] {num_rounds} rounds x {num_passes} passes = {num_rounds * num_passes} total steps")
+
+        status_file = self.state_dir / "generator_status.json"
 
         for round_num in range(1, num_rounds + 1):
-            print(f"\n[LLM Round {round_num}]")
+            print(f"\n[LLM Round {round_num} / {num_rounds}]")
 
             for pass_num in range(1, num_passes + 1):
-                print(f"  [Pass {pass_num}] Generating passwords...", end='', flush=True)
+                print(f"  [Pass {pass_num} / {num_passes}] Generating passwords...", end='', flush=True)
+
+                # Write progress BEFORE the LLM call so dashboard shows current step
+                self._write_progress(status_file, "running", "ai-mutate", {
+                    "current_round": round_num,
+                    "total_rounds": num_rounds,
+                    "current_pass": pass_num,
+                    "total_passes": num_passes,
+                    "candidates_so_far": total_llm,
+                    "written_so_far": total_written,
+                })
 
                 prompt = self._get_llm_prompt_multi_pass(pass_num)
                 response = self._call_llm(prompt)
@@ -774,27 +799,18 @@ CRITICAL FORMAT RULES:
 
                 print(f"    Parsed {len(candidates)} unique candidates, wrote {written} to {output_file.name}")
 
-                # Small delay between passes
-                time.sleep(1)
-
-            # Write progress update
-            progress_status = {
-                "status": "running",
-                "mode": "ai-mutate",
-                "timestamp": datetime.now().isoformat(),
-                "progress": {
+                # Update progress after completion
+                self._write_progress(status_file, "running", "ai-mutate", {
                     "current_round": round_num,
                     "total_rounds": num_rounds,
+                    "current_pass": pass_num,
+                    "total_passes": num_passes,
                     "candidates_so_far": total_llm,
                     "written_so_far": total_written,
-                }
-            }
-            status_file = self.state_dir / "generator_status.json"
-            try:
-                with open(status_file, 'w') as f:
-                    json.dump(progress_status, f)
-            except:
-                pass
+                })
+
+                # Small delay between passes
+                time.sleep(1)
 
         return total_llm, total_written
 

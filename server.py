@@ -174,7 +174,7 @@ class ProcessManager:
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 )
                 self._stream_output(self.generator_proc, "GENERATOR")
-                logger.info(f"Started generator (PID {self.generator_proc.pid})")
+                logger.info(f"Started generator (PID {self.generator_proc.pid}) mode={mode} rounds={rounds} prompt={prompt_mode}")
                 return True
             except Exception as e:
                 logger.error(f"Failed to start generator: {e}")
