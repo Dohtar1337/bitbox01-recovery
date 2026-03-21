@@ -1364,9 +1364,18 @@
                 </div>
             </div>
 
-            <div id="genProgress" style="display:none; margin-top:10px; padding:10px; border:1px solid #333; background:#111;">
-                <div style="color:#00ff00; font-family:'Courier New',monospace; font-size:12px; margin-bottom:5px;">GENERATION PROGRESS</div>
-                <div id="genProgressText" style="color:#ccc; font-family:'Courier New',monospace; font-size:11px;"></div>
+            <div id="genProgress" style="display:none; margin-top:10px; padding:12px; border:1px solid #333; background:#111;">
+                <div style="color:#00ff00; font-family:'Courier New',monospace; font-size:12px; margin-bottom:8px;">GENERATION PROGRESS</div>
+                <div style="display:flex; gap:20px; flex-wrap:wrap; font-family:'Courier New',monospace; font-size:11px; color:#ccc;">
+                    <span>Mode: <span id="genMode" style="color:#ffcc00;">—</span></span>
+                    <span>Round: <span id="genRound" style="color:#ffcc00;">—</span></span>
+                    <span>Pass: <span id="genPass" style="color:#ffcc00;">—</span></span>
+                    <span>Candidates: <span id="genCandidates" style="color:#00ff00;">0</span></span>
+                </div>
+                <div style="margin-top:8px; height:4px; background:#222; border-radius:2px; overflow:hidden;">
+                    <div id="genProgressBar" style="height:100%; background:#ffcc00; width:0%; transition:width 0.3s;"></div>
+                </div>
+                <div id="genProgressPercent" style="color:#888; font-family:'Courier New',monospace; font-size:10px; margin-top:4px; text-align:right;">0%</div>
             </div>
 
             <div class="profile-section">
@@ -2408,26 +2417,42 @@
         socket.on('status', function(status) {
             if (status.generator_status) {
                 const gs = status.generator_status;
-                if (gs.status === 'completed' && gs.timestamp !== lastNotificationTime) {
-                    lastNotificationTime = gs.timestamp;
-                    const stats = gs.stats || {};
-                    const total = stats.total || stats.mutations || 0;
-                    showNotification('Generation complete (' + gs.mode + '): ' + total + ' passwords generated', 'success');
-                }
-                if (gs.status === 'failed' && gs.timestamp !== lastNotificationTime) {
-                    lastNotificationTime = gs.timestamp;
-                    showNotification('Generation failed: ' + (gs.error || 'Unknown error'), 'error', 0);
-                }
-            }
+                const progressDiv = document.getElementById('genProgress');
 
-            // Update generation progress
-            if (status.generator_status && status.generator_status.status === 'running') {
-                document.getElementById('genProgress').style.display = 'block';
-                const gs = status.generator_status;
-                document.getElementById('genProgressText').textContent =
-                    'Mode: ' + (gs.mode || '—') + ' | Status: Running...';
-            } else {
-                document.getElementById('genProgress').style.display = 'none';
+                if (gs.status === 'running' && gs.progress) {
+                    progressDiv.style.display = 'block';
+                    const p = gs.progress;
+
+                    document.getElementById('genMode').textContent = gs.mode || '—';
+                    document.getElementById('genRound').textContent = p.current_round + ' / ' + p.total_rounds;
+                    document.getElementById('genPass').textContent = p.current_pass + ' / ' + p.total_passes;
+                    document.getElementById('genCandidates').textContent = (p.candidates_so_far || 0).toLocaleString();
+
+                    // Calculate overall progress: (completed_rounds * passes + current_pass) / (total_rounds * passes)
+                    const totalSteps = p.total_rounds * p.total_passes;
+                    const completedSteps = ((p.current_round - 1) * p.total_passes) + p.current_pass;
+                    const percent = Math.round((completedSteps / totalSteps) * 100);
+
+                    document.getElementById('genProgressBar').style.width = percent + '%';
+                    document.getElementById('genProgressPercent').textContent = percent + '% (' + completedSteps + '/' + totalSteps + ' steps)';
+                } else if (gs.status === 'completed') {
+                    progressDiv.style.display = 'none';
+                    // Show completion notification (check if not duplicate)
+                    if (gs.timestamp !== lastNotificationTime) {
+                        lastNotificationTime = gs.timestamp;
+                        const stats = gs.stats || {};
+                        const total = stats.total || stats.mutations || stats.llm_candidates || 0;
+                        showNotification('Generation complete (' + (gs.mode || '') + '): ' + total.toLocaleString() + ' passwords generated', 'success', 0);
+                    }
+                } else if (gs.status === 'failed') {
+                    progressDiv.style.display = 'none';
+                    if (gs.timestamp !== lastNotificationTime) {
+                        lastNotificationTime = gs.timestamp;
+                        showNotification('Generation failed: ' + (gs.error || 'Unknown error'), 'error', 0);
+                    }
+                } else {
+                    progressDiv.style.display = 'none';
+                }
             }
         });
 
