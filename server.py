@@ -202,6 +202,7 @@ class LLMMonitor:
             "total_slots": 0,
             "recent_runs": [],
         }
+        self._warned_no_endpoint = False
         self.thread = None
         self.running = False
         self.lock = threading.Lock()
@@ -211,8 +212,8 @@ class LLMMonitor:
         """Extract base URL from llm config."""
         llm_config = self.config.get("llm", {})
 
-        # Try single endpoint format
-        endpoint = llm_config.get("endpoint")
+        # Try all possible endpoint key names
+        endpoint = llm_config.get("endpoint") or llm_config.get("local_endpoint") or llm_config.get("openrouter_endpoint")
         if endpoint:
             # Strip the /v1/chat/completions suffix if present
             if endpoint.endswith("/v1/chat/completions"):
@@ -261,7 +262,9 @@ class LLMMonitor:
         """Poll the LLM server and update state."""
         base_url = self._get_base_url()
         if not base_url:
-            logger.warning("LLM endpoint not configured")
+            if not self._warned_no_endpoint:
+                logger.warning("LLM endpoint not configured")
+                self._warned_no_endpoint = True
             with self.lock:
                 self.llm_state["status"] = "offline"
             return
