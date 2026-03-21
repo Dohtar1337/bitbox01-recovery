@@ -2183,10 +2183,11 @@
         }
 
         function startGenerator() {
-            const rounds = 5;
+            const rounds = 3;
             const btn = document.getElementById('startGeneratorBtn');
             const stopBtn = document.getElementById('stopGeneratorBtn');
-            const promptMode = document.querySelector('input[name="promptMode"]:checked').value;
+            const promptRadio = document.querySelector('input[name="promptMode"]:checked');
+            const promptMode = promptRadio ? promptRadio.value : 'direct';
 
             btn.disabled = true;
             btn.textContent = '▶ STARTING...';
@@ -2208,6 +2209,7 @@
                 })
                 .catch(e => {
                     console.error('Failed to start generator:', e);
+                    alert('Failed to start generator: ' + e.message);
                     btn.disabled = false;
                     btn.textContent = '▶ START GENERATOR';
                 });
