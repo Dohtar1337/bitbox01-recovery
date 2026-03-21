@@ -356,17 +356,32 @@ class PasswordGenerator:
                 response = requests.post(endpoint, json=payload, headers=headers, timeout=timeout)
                 response.raise_for_status()
                 data = response.json()
-                return data["choices"][0]["message"]["content"]
+
+                # Check for content filter / refusal
+                choice = data.get("choices", [{}])[0]
+                finish_reason = choice.get("finish_reason", "")
+                content = choice.get("message", {}).get("content", "")
+
+                if finish_reason == "content_filter" or not content:
+                    print(f"  LLM REFUSED/EMPTY: finish_reason={finish_reason}, content_len={len(content)} (attempt {attempt+1}/3)")
+                    time.sleep(2 ** attempt)
+                    continue
+
+                return content
 
             except requests.Timeout:
-                print(f"  {backend_type} timeout after {timeout}s (attempt {attempt+1}/3)", file=sys.stderr)
+                print(f"  LLM TIMEOUT after {timeout}s (attempt {attempt+1}/3)")
                 time.sleep(2 ** attempt)
             except requests.HTTPError as e:
                 body = e.response.text[:500] if e.response else "no body"
-                print(f"  {backend_type} HTTP {e.response.status_code if e.response else '?'}: {body} (attempt {attempt+1}/3)", file=sys.stderr)
+                print(f"  LLM HTTP ERROR {e.response.status_code if e.response else '?'}: {body} (attempt {attempt+1}/3)")
+                time.sleep(2 ** attempt)
+            except KeyError as e:
+                # Response JSON doesn't have expected structure
+                print(f"  LLM PARSE ERROR: missing key {e} in response: {str(data)[:300]} (attempt {attempt+1}/3)")
                 time.sleep(2 ** attempt)
             except Exception as e:
-                print(f"  {backend_type} error: {type(e).__name__}: {e} (attempt {attempt+1}/3)", file=sys.stderr)
+                print(f"  LLM ERROR: {type(e).__name__}: {e} (attempt {attempt+1}/3)")
                 time.sleep(2 ** attempt)
 
         return None
