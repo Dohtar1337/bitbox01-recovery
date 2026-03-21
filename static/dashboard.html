@@ -672,6 +672,11 @@
             padding: 10px 16px;
         }
 
+        .profile-buttons button#generateAiBtn:hover:not(:disabled) {
+            background-color: #ffcc00 !important;
+            color: #000 !important;
+        }
+
         .profile-message {
             padding: 10px;
             border-radius: 2px;
@@ -1005,6 +1010,10 @@
 
                 <div class="profile-buttons">
                     <button onclick="saveProfile()">💾 SAVE PROFILE</button>
+                    <button id="generateAiBtn" onclick="generateWithAI()" style="background-color:#1a1a00;border-color:#ffcc00;color:#ffcc00;">🤖 GENERATE PASSWORDS WITH AI</button>
+                </div>
+                <div id="generateStatus" style="display:none;margin-top:8px;padding:8px 12px;background:#1a1a1a;border:1px solid #333;border-radius:3px;font-size:11px;">
+                    <span id="generateStatusText" style="color:#ffcc00;">Generating...</span>
                 </div>
 
                 <div class="patterns-section">
@@ -1023,7 +1032,7 @@
     <div class="found-overlay" id="foundOverlay">
         <div class="found-banner">✓ PASSWORD FOUND</div>
         <div class="found-password" id="foundPassword"></div>
-        <button class="found-close" onclick="closeFundOverlay()">CLOSE</button>
+        <button class="found-close" onclick="closeFoundOverlay()">CLOSE</button>
     </div>
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.min.js"></script>
@@ -1421,7 +1430,7 @@
             audio.play().catch(() => {});
         }
 
-        function closeFundOverlay() {
+        function closeFoundOverlay() {
             document.getElementById('foundOverlay').classList.remove('show');
         }
 
@@ -1480,7 +1489,8 @@
 
             // Show selected tab
             document.getElementById(tab + '-tab').classList.add('active');
-            event.target.classList.add('active');
+            // Add active class to the clicked button reliably
+            document.querySelector(`button[onclick="switchTab('${tab}')"]`).classList.add('active');
 
             // Load profile data when switching to profile tab
             if (tab === 'profile') {
@@ -1497,7 +1507,8 @@
 
             // Show selected mode
             document.getElementById(mode + '-mode').style.display = 'block';
-            event.target.classList.add('active');
+            // Add active class to the clicked button reliably
+            document.querySelector(`button[onclick="switchProfileMode('${mode}')"]`).classList.add('active');
         }
 
         // Load profile from server
@@ -1574,6 +1585,54 @@
                     messageEl.className = 'profile-message show error';
                     messageEl.textContent = 'Save failed: ' + e.message;
                     setTimeout(() => messageEl.classList.remove('show'), 3000);
+                });
+        }
+
+        // Generate passwords with AI
+        function generateWithAI() {
+            const btn = document.getElementById('generateAiBtn');
+            const statusEl = document.getElementById('generateStatus');
+            const statusText = document.getElementById('generateStatusText');
+
+            btn.disabled = true;
+            btn.textContent = '🤖 GENERATING...';
+            btn.style.opacity = '0.6';
+            statusEl.style.display = 'block';
+            statusText.style.color = '#ffcc00';
+            statusText.textContent = 'Starting AI password generation...';
+
+            fetch('/api/generate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ mode: 'live', rounds: 5 })
+            })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.status === 'generator_started') {
+                        statusText.style.color = '#00ff00';
+                        statusText.textContent = 'Generator running! LLM brainstorming + mutations in progress. Check DASHBOARD for tier progress.';
+                        // Re-enable button after a delay
+                        setTimeout(() => {
+                            btn.disabled = false;
+                            btn.textContent = '🤖 GENERATE PASSWORDS WITH AI';
+                            btn.style.opacity = '1';
+                        }, 10000);
+                        // Hide status after 15s
+                        setTimeout(() => { statusEl.style.display = 'none'; }, 15000);
+                    } else {
+                        statusText.style.color = '#ff4444';
+                        statusText.textContent = 'Error: ' + (data.error || 'Generator failed to start');
+                        btn.disabled = false;
+                        btn.textContent = '🤖 GENERATE PASSWORDS WITH AI';
+                        btn.style.opacity = '1';
+                    }
+                })
+                .catch(e => {
+                    statusText.style.color = '#ff4444';
+                    statusText.textContent = 'Failed: ' + e.message;
+                    btn.disabled = false;
+                    btn.textContent = '🤖 GENERATE PASSWORDS WITH AI';
+                    btn.style.opacity = '1';
                 });
         }
 

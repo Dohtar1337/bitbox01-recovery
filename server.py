@@ -147,16 +147,16 @@ class ProcessManager:
                 return False
             try:
                 if mode == "live":
-                    cmd = [sys.executable, "generator.py", "--live",
-                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                    cmd = [sys.executable, "-u", "generator.py", "--live",
+                           f"--config={self.config_path}"]
                 elif mode == "llm":
-                    cmd = [sys.executable, "generator.py", "--llm",
+                    cmd = [sys.executable, "-u", "generator.py", "--llm",
                            f"--rounds={rounds}", f"--config={self.config_path}"]
                 elif mode == "mutate":
-                    cmd = [sys.executable, "generator.py", "--mutate",
+                    cmd = [sys.executable, "-u", "generator.py", "--mutate",
                            f"--rounds={rounds}", f"--config={self.config_path}"]
                 else:
-                    cmd = [sys.executable, "generator.py", "--llm", "--mutate",
+                    cmd = [sys.executable, "-u", "generator.py", "--llm", "--mutate",
                            f"--rounds={rounds}", f"--config={self.config_path}"]
                 self.generator_proc = subprocess.Popen(
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -361,14 +361,14 @@ class BitBoxServer:
                         raw_text = f.read()
 
                     # Parse sections
-                    current_section = None
+                    current_section = "other"
                     for line in raw_text.split('\n'):
                         line = line.strip()
                         if line.startswith('[') and line.endswith(']'):
                             current_section = line[1:-1].lower()
                             if current_section not in sections:
                                 sections[current_section] = []
-                        elif line and current_section and current_section in sections:
+                        elif line and current_section in sections:
                             sections[current_section].append(line)
 
                 return jsonify({
@@ -440,7 +440,7 @@ class BitBoxServer:
 
                 # Parse profile and extract passwords section
                 passwords = []
-                current_section = None
+                current_section = "other"
                 with open(profile_path, 'r', encoding='utf-8') as f:
                     for line in f:
                         line = line.strip()

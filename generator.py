@@ -209,13 +209,15 @@ class PasswordPatternAnalyzer:
 class PasswordGenerator:
     def __init__(self, config_path: str = "config.json"):
         self.config = self._load_config(config_path)
-        self.candidates_dir = Path(self.config["candidates_dir"])
-        self.state_dir = Path(self.config["state_dir"])
+        # Support both "candidate_dir" (singular, from template) and "candidates_dir" (plural)
+        candidates_dir_key = self.config.get("candidate_dir") or self.config.get("candidates_dir") or "candidates"
+        self.candidates_dir = Path(candidates_dir_key)
+        self.state_dir = Path(self.config.get("state_dir", "state"))
         self.candidates_dir.mkdir(parents=True, exist_ok=True)
         self.state_dir.mkdir(parents=True, exist_ok=True)
 
-        self.password_length_min = self.config["password_length_min"]
-        self.password_length_max = self.config["password_length_max"]
+        self.password_length_min = self.config.get("password_length_min", 5)
+        self.password_length_max = self.config.get("password_length_max", 17)
         self.seen_passwords: Set[str] = set()
         self.base_words: List[str] = []
         self.profile_data: Dict[str, List[str]] = {}
@@ -376,16 +378,20 @@ class PasswordGenerator:
                     return response
             return None
 
-        # Fallback: Support old flat config format
+        # Fallback: Support old flat config format (endpoint, model directly in llm config)
         response = self._call_local_llm(prompt)
         if response:
             return response
-        return self._call_openrouter_llm(prompt)
+        response = self._call_openrouter_llm(prompt)
+        if response:
+            return response
+        return None
 
     def _call_local_llm(self, prompt: str) -> Optional[str]:
         """Call local LLM endpoint (legacy support)."""
-        endpoint = self.llm_config.get("local_endpoint")
-        model = self.llm_config.get("local_model")
+        # Try specific keys first, then fall back to flat config format
+        endpoint = self.llm_config.get("local_endpoint") or self.llm_config.get("endpoint")
+        model = self.llm_config.get("local_model") or self.llm_config.get("model")
 
         if not endpoint or not model:
             return None
@@ -395,8 +401,9 @@ class PasswordGenerator:
 
     def _call_openrouter_llm(self, prompt: str) -> Optional[str]:
         """Call OpenRouter API (legacy support)."""
-        endpoint = self.llm_config.get("openrouter_endpoint")
-        model = self.llm_config.get("openrouter_model")
+        # Try specific keys first, then fall back to flat config format
+        endpoint = self.llm_config.get("openrouter_endpoint") or self.llm_config.get("endpoint")
+        model = self.llm_config.get("openrouter_model") or self.llm_config.get("model")
         api_key = self.llm_config.get("openrouter_api_key")
 
         if not endpoint or not model or not api_key:
@@ -1261,7 +1268,7 @@ def main():
             print(f"  Tier 3 (combinations): {t3}")
             print(f"  Total mutations: {t1 + t2 + t3}")
 
-        if not args.llm and not args.mutate:
+        if not args.llm and not args.mutate and not args.live:
             print("Error: Specify --llm, --mutate, or --live", file=sys.stderr)
             sys.exit(1)
 
