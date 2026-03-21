@@ -160,7 +160,8 @@ class ProcessManager:
                            f"--config={self.config_path}"]
                 elif mode == "mutate":
                     cmd = [sys.executable, "-u", "generator.py", "--mutate",
-                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                           f"--rounds={rounds}", f"--prompt-mode={prompt_mode}",
+                           f"--config={self.config_path}"]
                 elif mode == "ai-mutate":
                     cmd = [sys.executable, "-u", "generator.py", "--ai-mutate",
                            f"--rounds={rounds}", f"--prompt-mode={prompt_mode}",
@@ -179,9 +180,32 @@ class ProcessManager:
                 logger.error(f"Failed to start generator: {e}")
                 return False
 
+    def stop_generator(self, timeout: int = 10):
+        with self.lock:
+            if not self.generator_proc:
+                return True
+            if self.generator_proc.poll() is not None:
+                return True
+            try:
+                self.generator_proc.terminate()
+                self.generator_proc.wait(timeout=timeout)
+                logger.info("Generator stopped gracefully")
+                return True
+            except subprocess.TimeoutExpired:
+                logger.warning("Generator didn't stop; killing it")
+                self.generator_proc.kill()
+                return False
+            except Exception as e:
+                logger.error(f"Error stopping generator: {e}")
+                return False
+
     def is_cracker_running(self) -> bool:
         with self.lock:
             return self.cracker_proc and self.cracker_proc.poll() is None
+
+    def is_generator_running(self) -> bool:
+        with self.lock:
+            return self.generator_proc and self.generator_proc.poll() is None
 
     def cleanup(self):
         self.stop_cracker()
@@ -615,8 +639,13 @@ class BitBoxServer:
             data = request.get_json() or {}
             action = data.get("action", "").lower()
 
-            if action not in ["start", "stop", "pause", "resume"]:
+            if action not in ["start", "stop", "pause", "resume", "stop_generator"]:
                 return jsonify({"error": "Invalid action"}), 400
+
+            if action == "stop_generator":
+                self.process_manager.stop_generator()
+                self._send_telegram_message("Password generator stopped")
+                return jsonify({"status": "generator_stopped"})
 
             # Write control command for cracker to read
             self.state_manager.write("control.json", {
@@ -921,6 +950,73 @@ class BitBoxServer:
             except Exception as e:
                 logger.error(f"Failed to export: {e}")
                 return jsonify({"error": "Export failed"}), 500
+
+        # ── Deduplication ───────────────────────────────────────────
+
+        @self.app.route("/api/dedup", methods=["POST"])
+        def dedup_passwords():
+            candidates_dir = Path(self.config.get("candidate_dir", self.config.get("candidates_dir", "candidates")))
+            if not candidates_dir.exists():
+                return jsonify({"error": "No candidates directory found"}), 404
+
+            all_passwords = []
+            for txt_file in sorted(candidates_dir.glob("*.txt")):
+                if txt_file.name == "all_unique.txt":
+                    continue  # Skip the output file
+                try:
+                    with open(txt_file, 'r', encoding='utf-8', errors='ignore') as f:
+                        for line in f:
+                            line = line.strip()
+                            if line:
+                                all_passwords.append(line)
+                except Exception as e:
+                    logger.warning(f"Error reading {txt_file}: {e}")
+
+            total_before = len(all_passwords)
+            seen = set()
+            unique = []
+            for pwd in all_passwords:
+                if pwd not in seen:
+                    seen.add(pwd)
+                    unique.append(pwd)
+
+            total_after = len(unique)
+            duplicates_removed = total_before - total_after
+
+            output_file = candidates_dir / "all_unique.txt"
+            with open(output_file, 'w', encoding='utf-8') as f:
+                for pwd in unique:
+                    f.write(pwd + '\n')
+
+            logger.info(f"Dedup: {total_before} -> {total_after} ({duplicates_removed} duplicates removed)")
+
+            return jsonify({
+                "status": "done",
+                "total_before": total_before,
+                "total_after": total_after,
+                "duplicates_removed": duplicates_removed
+            })
+
+        # ── Password Counts ──────────────────────────────────────────
+
+        @self.app.route("/api/candidates/count")
+        def count_candidates():
+            candidates_dir = Path(self.config.get("candidate_dir", self.config.get("candidates_dir", "candidates")))
+            if not candidates_dir.exists():
+                return jsonify({"total": 0, "files": {}})
+
+            file_counts = {}
+            total = 0
+            for txt_file in sorted(candidates_dir.glob("*.txt")):
+                try:
+                    with open(txt_file, 'r', encoding='utf-8') as f:
+                        count = sum(1 for line in f if line.strip())
+                    file_counts[txt_file.name] = count
+                    total += count
+                except Exception:
+                    file_counts[txt_file.name] = 0
+
+            return jsonify({"total": total, "files": file_counts})
 
     # ── Internal helpers ────────────────────────────────────────────
 

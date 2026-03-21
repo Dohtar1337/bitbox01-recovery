@@ -457,53 +457,58 @@ class PasswordGenerator:
     def _parse_llm_response(self, response: str) -> List[str]:
         """Extract passwords from LLM response."""
         candidates = []
-        raw_lines = 0
-        filtered_lines = 0
 
         for line in response.split('\n'):
             line = line.strip()
 
-            # Skip markdown code fences
-            if line.startswith('```'):
+            # Skip empty lines and markdown fences
+            if not line or line.startswith('```'):
                 continue
 
             # Remove numbering (1., 2., 1), 2), etc.)
             if line and line[0].isdigit():
-                if '.' in line:
-                    line = line.split('.', 1)[1].strip()
-                elif ')' in line:
-                    line = line.split(')', 1)[1].strip()
+                parts = line.split('.', 1) if '.' in line[:5] else line.split(')', 1) if ')' in line[:5] else [line]
+                if len(parts) > 1:
+                    line = parts[1].strip()
 
             # Remove bullet points and dashes
-            if line.startswith(('- ', '* ', '• ')):
-                line = line[2:].strip()
+            if line.startswith(('- ', '* ', '• ', '— ')):
+                line = line.lstrip('-*•— ').strip()
 
-            # Remove backticks
-            line = line.strip('`').strip()
+            # Remove backticks and quotes
+            line = line.strip('`"\'').strip()
+
+            # If line is very long (likely explanation), try to extract short tokens from it
+            if len(line) > 60:
+                # Try to find password-like tokens within the text
+                # Look for backtick-quoted strings: `password123`
+                backtick_matches = re.findall(r'`([^`]{3,50})`', line)
+                quoted_matches = re.findall(r'"([^"]{3,50})"', line)
+                bold_matches = re.findall(r'\*\*([^*]{3,50})\*\*', line)
+
+                for match in backtick_matches + quoted_matches + bold_matches:
+                    match = match.strip().replace(' ', '')
+                    if self._is_valid_password(match) and self._add_to_seen(match):
+                        candidates.append(match)
+                continue
+
+            # Remove any remaining spaces
+            line = line.replace(' ', '')
 
             if not line:
                 continue
 
-            raw_lines += 1
-
-            # Skip long explanatory text
-            if len(line) > 50:
+            # Skip lines that are clearly explanatory even after cleanup
+            lower = line.lower()
+            if any(x in lower for x in ['hereare', 'suchas', 'forexample', 'basedon', 'keepinmind', 'giventhe', 'however']):
                 continue
-
-            # Skip explanatory text
-            if ' ' in line and any(x in line.lower() for x in ['here are', 'such as', 'for example', 'including', 'based on', 'focusing on']):
-                filtered_lines += 1
-                continue
-
-            # Remove spaces
-            line = line.replace(' ', '')
 
             if self._is_valid_password(line) and self._add_to_seen(line):
                 candidates.append(line)
 
         if not candidates and response:
             lines = response.strip().split('\n')
-            print(f"  [DEBUG] LLM returned {len(lines)} lines but 0 valid candidates. Preview: {response[:300]}", file=sys.stderr)
+            print(f"  [DEBUG] LLM returned {len(lines)} lines but 0 valid candidates. Preview: {response[:300]}")
 
         return candidates
 
@@ -563,6 +568,14 @@ Rules:
 - Include variations with numbers, symbols, capitalization
 - Think about what a person with this profile would pick in 2017-2018
 - No spaces within passwords
+- Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL FORMAT RULES:
+- Output ONLY the passwords, one per line
+- Do NOT include any explanations, introductions, or commentary
+- Do NOT number the lines
+- Do NOT use bullet points
+- Start outputting immediately with no preamble
 
 List 500 guesses:"""
 
@@ -577,6 +590,16 @@ The obvious combinations didn't work. What else might I have used? Think about:
 - Crypto/tech terms that were popular in 2017-2018
 - Reversed, abbreviated, or modified versions of my personal words
 - Phonetic spellings or common typos of my usual words
+
+Rules:
+- Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL FORMAT RULES:
+- Output ONLY the passwords, one per line
+- Do NOT include any explanations, introductions, or commentary
+- Do NOT number the lines
+- Do NOT use bullet points
+- Start outputting immediately with no preamble
 
 List 500 more possible passwords I might have used:"""
 
@@ -593,6 +616,16 @@ Think creatively about less obvious passwords I might have chosen:
 - Non-obvious mashups of my personal details
 - Abbreviations, acronyms, or inside references
 - Things I might have thought were clever at the time
+
+Rules:
+- Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL FORMAT RULES:
+- Output ONLY the passwords, one per line
+- Do NOT include any explanations, introductions, or commentary
+- Do NOT number the lines
+- Do NOT use bullet points
+- Start outputting immediately with no preamble
 
 List 500 creative password guesses:"""
 
@@ -613,6 +646,16 @@ My profile:
 
 Focus on this style: {angle}
 
+Rules:
+- Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL FORMAT RULES:
+- Output ONLY the passwords, one per line
+- Do NOT include any explanations, introductions, or commentary
+- Do NOT number the lines
+- Do NOT use bullet points
+- Start outputting immediately with no preamble
+
 List 500 password guesses:"""
 
     def _get_llm_prompt_multi_pass_abstract(self, pass_num: int) -> str:
@@ -624,6 +667,16 @@ List 500 password guesses:"""
 
 Words: {words}
 
+Constraints:
+- Each string MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL FORMAT RULES:
+- Output ONLY the strings, one per line
+- Do NOT include any explanations, introductions, or commentary
+- Do NOT number the lines
+- Do NOT use bullet points
+- Start outputting immediately with no preamble
+
 Generate 500 strings:"""
 
         elif pass_num == 2:
@@ -631,12 +684,32 @@ Generate 500 strings:"""
 
 Words: {words}
 
+Constraints:
+- Each string MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL FORMAT RULES:
+- Output ONLY the strings, one per line
+- Do NOT include any explanations, introductions, or commentary
+- Do NOT number the lines
+- Do NOT use bullet points
+- Start outputting immediately with no preamble
+
 Generate 500 strings:"""
 
         elif pass_num == 3:
             return f"""Generate 500 creative text strings. Combine these words in unexpected ways — abbreviations, acronyms, reversed words, phonetic spellings, words with numbers replacing letters. One per line only.
 
 Words: {words}
+
+Constraints:
+- Each string MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL FORMAT RULES:
+- Output ONLY the strings, one per line
+- Do NOT include any explanations, introductions, or commentary
+- Do NOT number the lines
+- Do NOT use bullet points
+- Start outputting immediately with no preamble
 
 500 strings:"""
 
@@ -650,7 +723,17 @@ Words: {words}
                 "word reversals, phonetic spellings, abbreviations, coded references"
             ]
             angle = angles[(pass_num - 4) % len(angles)]
-            return f"""Generate 500 unique strings focusing on: {angle}. Use these source words: {words}. One per line, no explanations."""
+            return f"""Generate 500 unique strings focusing on: {angle}. Use these source words: {words}.
+
+Constraints:
+- Each string MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL FORMAT RULES:
+- Output ONLY the strings, one per line
+- Do NOT include any explanations, introductions, or commentary
+- Do NOT number the lines
+- Do NOT use bullet points
+- Start outputting immediately with no preamble"""
 
     def generate_llm_candidates_multipass(self, num_passes: int = 3, num_rounds: int = 5) -> Tuple[int, int]:
         """Generate candidates via multi-pass LLM brainstorming."""
@@ -1388,6 +1471,16 @@ Words: {words}
 {words_str}
 
 Help me brainstorm 500 passwords I might have used. Combine these words with numbers, symbols, and capitalization variations. One per line, no explanations, no spaces within passwords.
+
+Rules:
+- Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
+
+CRITICAL FORMAT RULES:
+- Output ONLY the passwords, one per line
+- Do NOT include any explanations, introductions, or commentary
+- Do NOT number the lines
+- Do NOT use bullet points
+- Start outputting immediately with no preamble
 
 List 500 guesses:"""
 

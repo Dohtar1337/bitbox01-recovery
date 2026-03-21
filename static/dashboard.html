@@ -1157,6 +1157,7 @@
     </style>
 </head>
 <body>
+    <div class="notification-panel" id="notificationPanel"></div>
     <div class="container">
         <!-- Top Bar -->
         <div class="topbar">
@@ -1363,6 +1364,11 @@
                 </div>
             </div>
 
+            <div id="genProgress" style="display:none; margin-top:10px; padding:10px; border:1px solid #333; background:#111;">
+                <div style="color:#00ff00; font-family:'Courier New',monospace; font-size:12px; margin-bottom:5px;">GENERATION PROGRESS</div>
+                <div id="genProgressText" style="color:#ccc; font-family:'Courier New',monospace; font-size:11px;"></div>
+            </div>
+
             <div class="profile-section">
                 <div class="profile-header">
                     <div class="profile-title">PASSWORD PROFILE</div>
@@ -1423,28 +1429,26 @@
                 <div class="mode-selector">
                     <div class="mode-card" onclick="selectMode('mutate')">
                         <span class="mode-title">Mutations Only</span>
-                        <span class="mode-desc">Profile words → case, leet, symbol, number variations. All rule-based combinations.</span>
+                        <span class="mode-desc">Profile words → case, leet, symbol, number variations. Generates all rule-based combinations from your profile.</span>
                     </div>
                     <div class="mode-card selected" onclick="selectMode('ai-mutate')">
                         <span class="mode-title">AI + Mutations</span>
-                        <span class="mode-desc">AI brainstorms creative passwords, then mutation engine expands them all.</span>
+                        <span class="mode-desc">AI brainstorms creative passwords, then mutation engine expands them. Best coverage.</span>
                     </div>
                     <div class="mode-card" onclick="selectMode('live')">
                         <span class="mode-title">Continuous (Live)</span>
-                        <span class="mode-desc">Mutations first, then AI keeps generating new ideas in a loop.</span>
+                        <span class="mode-desc">Mutations first, then AI keeps generating in a loop until stopped.</span>
                     </div>
                 </div>
 
-                <div id="promptModeSection" class="prompt-mode-section" style="display: none;">
-                    <div class="prompt-mode-label">LLM Prompt Style</div>
-                    <div class="prompt-mode-buttons">
-                        <button class="prompt-mode-btn active" data-mode="direct" onclick="selectPromptMode('direct')">Direct</button>
-                        <button class="prompt-mode-btn" data-mode="abstract" onclick="selectPromptMode('abstract')">Abstract</button>
-                    </div>
-                    <div class="prompt-mode-hint">
-                        <div><strong>Direct:</strong> Describes password recovery context to AI</div>
-                        <div><strong>Abstract:</strong> Asks AI to generate string combinations. Better for restricted models.</div>
-                    </div>
+                <div style="margin: 10px 0; display: flex; align-items: center; gap: 15px;">
+                    <span style="color: #00ff00; font-family: 'Courier New', monospace; font-size: 12px;">LLM PROMPT STYLE:</span>
+                    <label style="color: #ccc; cursor: pointer; font-size: 12px;">
+                        <input type="radio" name="promptMode" value="direct" checked style="accent-color: #00ff00;"> Direct (mentions password recovery)
+                    </label>
+                    <label style="color: #ccc; cursor: pointer; font-size: 12px;">
+                        <input type="radio" name="promptMode" value="abstract" style="accent-color: #00ff00;"> Abstract (bypasses safety filters)
+                    </label>
                 </div>
 
                 <div class="generator-buttons">
@@ -1760,8 +1764,16 @@
             modelEl.textContent = model.length > 20 ? model.slice(0, 17) + '...' : model;
             modelEl.title = model;
 
-            // Generation speed
-            speedEl.textContent = monitor.speed_gen !== undefined ? monitor.speed_gen.toFixed(1) + ' tok/s' : '— tok/s';
+            // Generation speed - show last known speed if current is 0 but generating
+            const speedGen = monitor.speed_gen || 0;
+            if (speedGen > 0) {
+                speedEl.textContent = speedGen.toFixed(1) + ' tok/s';
+                window._lastKnownSpeed = speedGen;
+            } else if (monitor.status === 'generating' && window._lastKnownSpeed) {
+                speedEl.textContent = window._lastKnownSpeed.toFixed(1) + ' tok/s';
+            } else {
+                speedEl.textContent = '— tok/s';
+            }
 
             // Tokens progress
             const tokPred = monitor.tok_pred !== undefined ? monitor.tok_pred : 0;
@@ -1786,10 +1798,14 @@
             // Prompt processing speed
             promptEl.textContent = monitor.speed_pp !== undefined ? monitor.speed_pp.toFixed(0) + ' tok/s PP' : '— tok/s PP';
 
-            // Slots (busy/total)
+            // Slots (busy/total) - better labeling
             const busySlots = monitor.busy_slots !== undefined ? monitor.busy_slots : 0;
             const totalSlots = monitor.total_slots !== undefined ? monitor.total_slots : 1;
-            slotsEl.textContent = busySlots + '/' + totalSlots;
+            if (monitor.status === 'generating') {
+                slotsEl.textContent = busySlots + ' active / ' + totalSlots + ' total';
+            } else {
+                slotsEl.textContent = 'idle (' + totalSlots + ' available)';
+            }
         }
 
         // Speed chart
@@ -2190,7 +2206,6 @@
 
         // ── Mode Selector Functions ──────────────────────────────────
         let selectedMode = 'ai-mutate'; // Default mode
-        let selectedPromptMode = 'direct'; // Default prompt mode
 
         function selectMode(mode) {
             selectedMode = mode;
@@ -2199,29 +2214,13 @@
                 card.classList.remove('selected');
             });
             event.target.closest('.mode-card').classList.add('selected');
-
-            // Show/hide prompt mode section based on mode
-            const promptModeSection = document.getElementById('promptModeSection');
-            if (mode === 'mutate') {
-                promptModeSection.style.display = 'none';
-            } else {
-                promptModeSection.style.display = 'block';
-            }
-        }
-
-        function selectPromptMode(mode) {
-            selectedPromptMode = mode;
-            // Update UI
-            document.querySelectorAll('.prompt-mode-btn').forEach(btn => {
-                btn.classList.remove('active');
-            });
-            document.querySelector(`[data-mode="${mode}"]`).classList.add('active');
         }
 
         function startGenerator() {
             const rounds = 5;
             const btn = document.getElementById('startGeneratorBtn');
             const stopBtn = document.getElementById('stopGeneratorBtn');
+            const promptMode = document.querySelector('input[name="promptMode"]:checked').value;
 
             btn.disabled = true;
             btn.textContent = '▶ STARTING...';
@@ -2229,7 +2228,7 @@
             fetch('/api/generate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ mode: selectedMode, rounds: rounds, prompt_mode: selectedPromptMode })
+                body: JSON.stringify({ mode: selectedMode, rounds: rounds, prompt_mode: promptMode })
             })
                 .then(r => r.json())
                 .then(data => {
@@ -2347,199 +2346,88 @@
 
         // Add CSS for notification system
         const notificationCSS = `
-            .notification-container {
+            .notification-panel {
                 position: fixed;
-                top: 20px;
-                right: 20px;
-                max-width: 380px;
+                top: 10px;
+                right: 10px;
                 z-index: 10000;
                 display: flex;
-                flex-direction: column-reverse;
-                gap: 10px;
-            }
-
-            .notification-card {
-                display: flex;
-                gap: 12px;
-                padding: 12px;
-                background-color: #1a1a2e;
-                border-radius: 4px;
-                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-                border-left: 4px solid #00ff00;
-                color: #fff;
-                font-size: 13px;
-                animation: slideInRight 0.3s ease;
-                word-wrap: break-word;
-                max-width: 100%;
-            }
-
-            .notification-card.success {
-                border-left-color: #00ff00;
-            }
-
-            .notification-card.error {
-                border-left-color: #ff4444;
-            }
-
-            .notification-card.warning {
-                border-left-color: #ffcc00;
-            }
-
-            .notification-card.info {
-                border-left-color: #00ccff;
-            }
-
-            .notification-icon {
-                flex-shrink: 0;
-                font-size: 16px;
-                line-height: 1.3;
-                min-width: 20px;
-            }
-
-            .notification-content {
-                flex: 1;
-                display: flex;
                 flex-direction: column;
-                gap: 4px;
+                gap: 8px;
+                max-width: 400px;
+                max-height: 80vh;
+                overflow-y: auto;
             }
-
-            .notification-message {
-                color: #fff;
-                font-size: 13px;
-                line-height: 1.3;
+            .notification-card {
+                padding: 12px 15px;
+                border-radius: 6px;
+                font-family: 'Courier New', monospace;
+                font-size: 12px;
+                display: flex;
+                align-items: flex-start;
+                gap: 10px;
+                animation: slideIn 0.3s ease-out;
+                box-shadow: 0 4px 12px rgba(0,0,0,0.5);
             }
-
-            .notification-timestamp {
-                color: #888;
-                font-size: 11px;
-            }
-
-            .notification-close {
-                flex-shrink: 0;
-                background: none;
-                border: none;
-                color: #888;
+            .notification-card.success { background: #1a3a1a; border: 1px solid #00ff00; color: #00ff00; }
+            .notification-card.error { background: #3a1a1a; border: 1px solid #ff4444; color: #ff4444; }
+            .notification-card.warning { background: #3a3a1a; border: 1px solid #ffcc00; color: #ffcc00; }
+            .notification-card.info { background: #1a1a3a; border: 1px solid #4488ff; color: #4488ff; }
+            .notification-card .close-btn {
                 cursor: pointer;
-                font-size: 18px;
-                padding: 0;
-                line-height: 1;
-                transition: color 0.2s;
+                font-size: 16px;
+                margin-left: auto;
+                opacity: 0.7;
+                flex-shrink: 0;
             }
-
-            .notification-close:hover {
-                color: #fff;
-            }
-
-            @keyframes slideInRight {
-                from {
-                    transform: translateX(400px);
-                    opacity: 0;
-                }
-                to {
-                    transform: translateX(0);
-                    opacity: 1;
-                }
-            }
-
-            @keyframes slideOutRight {
-                from {
-                    transform: translateX(0);
-                    opacity: 1;
-                }
-                to {
-                    transform: translateX(400px);
-                    opacity: 0;
-                }
-            }
-
-            .notification-card.removing {
-                animation: slideOutRight 0.3s ease forwards;
-            }
+            .notification-card .close-btn:hover { opacity: 1; }
+            .notification-card .notif-content { flex: 1; }
+            @keyframes slideIn { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
         `;
         const styleEl = document.createElement('style');
         styleEl.textContent = notificationCSS;
         document.head.appendChild(styleEl);
 
-        // Ensure notification container exists
-        function ensureNotificationContainer() {
-            let container = document.getElementById('notificationContainer');
-            if (!container) {
-                container = document.createElement('div');
-                container.id = 'notificationContainer';
-                container.className = 'notification-container';
-                document.body.appendChild(container);
-            }
-            return container;
-        }
-
-        // Show notification
-        function showNotification(message, type = 'info', autoDismiss = 0) {
-            const container = ensureNotificationContainer();
+        // Show notification in side panel
+        function showNotification(message, type = 'info', autoDismiss = 30000) {
+            const panel = document.getElementById('notificationPanel');
             const card = document.createElement('div');
-            card.className = `notification-card ${type}`;
+            card.className = 'notification-card ' + type;
 
-            const icons = {
-                success: '✓',
-                error: '✗',
-                warning: '⚠',
-                info: 'ℹ'
-            };
+            const icons = { success: '✓', error: '✗', warning: '⚠', info: 'ℹ' };
+            card.innerHTML = '<span>' + (icons[type] || 'ℹ') + '</span><span class="notif-content">' + escapeHtml(message) + '</span><span class="close-btn" onclick="this.parentElement.remove()">×</span>';
 
-            const icon = icons[type] || 'ℹ';
-            const now = new Date();
-            const timestamp = now.toLocaleTimeString();
-
-            card.innerHTML = `
-                <div class="notification-icon">${icon}</div>
-                <div class="notification-content">
-                    <div class="notification-message">${escapeHtml(message)}</div>
-                    <div class="notification-timestamp">${timestamp}</div>
-                </div>
-                <button class="notification-close">×</button>
-            `;
-
-            const closeBtn = card.querySelector('.notification-close');
-            closeBtn.onclick = () => {
-                card.classList.add('removing');
-                setTimeout(() => card.remove(), 300);
-            };
-
-            container.prepend(card);
+            panel.appendChild(card);
 
             if (autoDismiss > 0) {
-                setTimeout(() => {
-                    if (card.parentElement) {
-                        card.classList.add('removing');
-                        setTimeout(() => card.remove(), 300);
-                    }
-                }, autoDismiss * 1000);
+                setTimeout(() => { if (card.parentElement) card.remove(); }, autoDismiss);
             }
-
-            return card;
         }
 
         // ── WebSocket Updates ────────────────────────────────────────
         socket.on('status', function(status) {
             if (status.generator_status) {
-                const generatorStatus = status.generator_status;
-                const now = Date.now();
-
-                // Avoid duplicate notifications within 30 seconds
-                if (lastNotifiedTimestamp && (now - lastNotifiedTimestamp) < 30000) {
-                    return;
+                const gs = status.generator_status;
+                if (gs.status === 'completed' && gs.timestamp !== lastNotificationTime) {
+                    lastNotificationTime = gs.timestamp;
+                    const stats = gs.stats || {};
+                    const total = stats.total || stats.mutations || 0;
+                    showNotification('Generation complete (' + gs.mode + '): ' + total + ' passwords generated', 'success');
                 }
-
-                if (generatorStatus.status === 'failed' || generatorStatus.error) {
-                    const errorMsg = generatorStatus.error || 'Generator failed';
-                    showNotification(errorMsg, 'error', 10);
-                    lastNotifiedTimestamp = now;
-                } else if (generatorStatus.status === 'completed') {
-                    const mode = generatorStatus.mode || 'AI+Mutations';
-                    const count = generatorStatus.password_count || 0;
-                    const message = `Generation complete: ${count} passwords generated (${mode})`;
-                    showNotification(message, 'success', 10);
-                    lastNotifiedTimestamp = now;
+                if (gs.status === 'failed' && gs.timestamp !== lastNotificationTime) {
+                    lastNotificationTime = gs.timestamp;
+                    showNotification('Generation failed: ' + (gs.error || 'Unknown error'), 'error', 0);
                 }
+            }
+
+            // Update generation progress
+            if (status.generator_status && status.generator_status.status === 'running') {
+                document.getElementById('genProgress').style.display = 'block';
+                const gs = status.generator_status;
+                document.getElementById('genProgressText').textContent =
+                    'Mode: ' + (gs.mode || '—') + ' | Status: Running...';
+            } else {
+                document.getElementById('genProgress').style.display = 'none';
             }
         });
 
