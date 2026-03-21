@@ -144,7 +144,7 @@ class ProcessManager:
                 logger.error(f"Error stopping cracker: {e}")
                 return False
 
-    def start_generator(self, mode: str, rounds: int):
+    def start_generator(self, mode: str, rounds: int, prompt_mode: str = "direct"):
         with self.lock:
             if self.generator_proc and self.generator_proc.poll() is None:
                 logger.warning("Generator already running")
@@ -152,19 +152,23 @@ class ProcessManager:
             try:
                 if mode == "live":
                     cmd = [sys.executable, "-u", "generator.py", "--live",
+                           f"--prompt-mode={prompt_mode}",
                            f"--config={self.config_path}"]
                 elif mode == "llm":
                     cmd = [sys.executable, "-u", "generator.py", "--llm",
-                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                           f"--rounds={rounds}", f"--prompt-mode={prompt_mode}",
+                           f"--config={self.config_path}"]
                 elif mode == "mutate":
                     cmd = [sys.executable, "-u", "generator.py", "--mutate",
                            f"--rounds={rounds}", f"--config={self.config_path}"]
                 elif mode == "ai-mutate":
                     cmd = [sys.executable, "-u", "generator.py", "--ai-mutate",
-                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                           f"--rounds={rounds}", f"--prompt-mode={prompt_mode}",
+                           f"--config={self.config_path}"]
                 else:
                     cmd = [sys.executable, "-u", "generator.py", "--llm", "--mutate",
-                           f"--rounds={rounds}", f"--config={self.config_path}"]
+                           f"--rounds={rounds}", f"--prompt-mode={prompt_mode}",
+                           f"--config={self.config_path}"]
                 self.generator_proc = subprocess.Popen(
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 )
@@ -652,9 +656,12 @@ class BitBoxServer:
             data = request.get_json() or {}
             mode = data.get("mode", "mutate").lower()
             rounds = data.get("rounds", 5)
+            prompt_mode = data.get("prompt_mode", "direct")
+            if prompt_mode not in ["direct", "abstract"]:
+                prompt_mode = "direct"
             if mode not in ["llm", "mutate", "live", "ai-mutate"]:
                 return jsonify({"error": "Invalid mode"}), 400
-            if self.process_manager.start_generator(mode, rounds):
+            if self.process_manager.start_generator(mode, rounds, prompt_mode):
                 self._send_telegram_message("Password generator started")
             return jsonify({"status": "generator_started"})
 

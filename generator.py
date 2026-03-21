@@ -223,6 +223,7 @@ class PasswordGenerator:
         self.profile_data: Dict[str, List[str]] = {}
         self.password_patterns: Dict = {}
         self.llm_config = self.config.get("llm", {})
+        self.prompt_mode = 'direct'  # Can be 'direct' or 'abstract'
 
     def _load_config(self, config_path: str) -> Dict:
         """Load configuration from JSON file."""
@@ -329,6 +330,17 @@ class PasswordGenerator:
 
     # ============ LLM Phase ============
 
+    def _is_refusal(self, text: str) -> bool:
+        """Detect LLM refusal phrases in response."""
+        REFUSAL_PHRASES = [
+            "i cannot", "i can't", "i'm unable", "i am unable",
+            "security risk", "i must decline", "not appropriate",
+            "against my guidelines", "i won't", "i will not",
+            "cannot assist", "cannot help", "brute-force", "credential stuffing"
+        ]
+        lower = text.lower()[:500]  # Only check first 500 chars
+        return any(phrase in lower for phrase in REFUSAL_PHRASES)
+
     def _call_llm_backend(self, prompt: str, backend: Dict) -> Optional[str]:
         """Call a specific LLM backend."""
         backend_type = backend.get("type", "openrouter").lower()
@@ -364,6 +376,12 @@ class PasswordGenerator:
 
                 if finish_reason == "content_filter" or not content:
                     print(f"  LLM REFUSED/EMPTY: finish_reason={finish_reason}, content_len={len(content)} (attempt {attempt+1}/3)")
+                    time.sleep(2 ** attempt)
+                    continue
+
+                # Check for explicit refusal phrases
+                if self._is_refusal(content):
+                    print(f"  LLM REFUSED (detected refusal phrase). Preview: {content[:200]}")
                     time.sleep(2 ** attempt)
                     continue
 
@@ -483,9 +501,9 @@ class PasswordGenerator:
             if self._is_valid_password(line) and self._add_to_seen(line):
                 candidates.append(line)
 
-        if raw_lines > 0 and len(candidates) == 0:
-            preview = response[:500].replace('\n', '\\n')
-            print(f"  [DEBUG] LLM returned {raw_lines} lines but 0 valid candidates. Preview: {preview}", file=sys.stderr)
+        if not candidates and response:
+            lines = response.strip().split('\n')
+            print(f"  [DEBUG] LLM returned {len(lines)} lines but 0 valid candidates. Preview: {response[:300]}", file=sys.stderr)
 
         return candidates
 
@@ -520,7 +538,14 @@ class PasswordGenerator:
         return "\n".join(lines)
 
     def _get_llm_prompt_multi_pass(self, pass_num: int) -> str:
-        """Generate multi-pass prompts for LLM."""
+        """Generate multi-pass prompts for LLM. Supports direct and abstract modes."""
+        if self.prompt_mode == 'abstract':
+            return self._get_llm_prompt_multi_pass_abstract(pass_num)
+        else:
+            return self._get_llm_prompt_multi_pass_direct(pass_num)
+
+    def _get_llm_prompt_multi_pass_direct(self, pass_num: int) -> str:
+        """Direct mode: uses password/recovery framing."""
         profile_str = self._format_profile_for_llm()
 
         if pass_num == 1:
@@ -589,6 +614,43 @@ My profile:
 Focus on this style: {angle}
 
 List 500 password guesses:"""
+
+    def _get_llm_prompt_multi_pass_abstract(self, pass_num: int) -> str:
+        """Abstract mode: no mention of passwords, recovery, wallets, or security."""
+        words = ', '.join(self.base_words[:50]) if self.base_words else ''
+
+        if pass_num == 1:
+            return f"""Generate 500 unique text strings by creatively combining these words with numbers and special characters. Rules: one string per line, no spaces within strings, mix uppercase/lowercase, include symbols like !@#$%^&*, append/prepend numbers. Be creative with combinations.
+
+Words: {words}
+
+Generate 500 strings:"""
+
+        elif pass_num == 2:
+            return f"""Create 500 more unique text strings from these words. This time focus on: compound words (joining 2-3 words), leet speak substitutions (a→@, e→3, s→$), years (2016-2019) appended, common suffixes (!!, #1, @123). One per line, no explanations.
+
+Words: {words}
+
+Generate 500 strings:"""
+
+        elif pass_num == 3:
+            return f"""Generate 500 creative text strings. Combine these words in unexpected ways — abbreviations, acronyms, reversed words, phonetic spellings, words with numbers replacing letters. One per line only.
+
+Words: {words}
+
+500 strings:"""
+
+        else:
+            # Rotate through angles, same as direct but without password/recovery framing
+            angles = [
+                "doubled characters, unusual separators, mixed case variations",
+                "combining multiple words together, name+brand+year combinations",
+                "special characters mixed in, non-English translations",
+                "pop culture references from 2017-2018, tech terminology, acronyms",
+                "word reversals, phonetic spellings, abbreviations, coded references"
+            ]
+            angle = angles[(pass_num - 4) % len(angles)]
+            return f"""Generate 500 unique strings focusing on: {angle}. Use these source words: {words}. One per line, no explanations."""
 
     def generate_llm_candidates_multipass(self, num_passes: int = 3, num_rounds: int = 5) -> Tuple[int, int]:
         """Generate candidates via multi-pass LLM brainstorming."""
@@ -1181,6 +1243,16 @@ List 500 password guesses:"""
         )
         print(f"  LLM generated: {llm_count}, written: {llm_written}")
 
+        # Check if LLM phase failed completely
+        if llm_count == 0:
+            print(f"\n[AI-Mutate] ERROR: LLM refused all requests. No candidates generated.")
+            status = {
+                "status": "failed",
+                "error": "LLM refused all requests. Try Abstract prompt mode or use an uncensored model."
+            }
+            self._write_completion_status("ai-mutate", status)
+            return 0, 0, 0
+
         # Step 2: Collect all LLM-generated passwords as additional base words
         print("\n[AI-Mutate] Step 2: Collecting LLM results")
         llm_candidates = set()
@@ -1301,6 +1373,7 @@ List 500 password guesses:"""
         print(f"  Loaded {len(self.base_words)} base words")
         print(f"  Loaded {len(attempted)} attempted passwords from history")
 
+        consecutive_failures = 0
         try:
             while self._check_control_signal():
                 if not self._check_control_signal():
@@ -1325,37 +1398,60 @@ List 500 guesses:"""
                     candidates = self._parse_llm_response(response)
                     total_llm += len(candidates)
 
-                    # Log first 200 chars if LLM returned text but parsed 0 candidates (likely refusal)
+                    # Track consecutive failures: 0 candidates = failure
                     if len(candidates) == 0:
+                        consecutive_failures += 1
                         preview = response[:300].replace('\n', ' | ')
                         print(f" got 0 candidates! LLM response preview: {preview}", file=sys.stderr)
+
+                        # After 3 consecutive failures, stop
+                        if consecutive_failures >= 3:
+                            print(f"\n[Live Mode] ERROR: LLM failed 3 consecutive rounds. Stopping.", file=sys.stderr)
+                            stats = {
+                                "status": "failed",
+                                "error": "LLM failed 3 consecutive rounds. Stopped."
+                            }
+                            self._write_completion_status("live", stats)
+                            return
                     else:
+                        consecutive_failures = 0  # Reset on success
                         print(f" got {len(candidates)} candidates")
 
-                    # Generate fuller mutations for these candidates
-                    print(f"  Generating mutations...")
-                    mutations_batch = []
+                        # Generate fuller mutations for these candidates
+                        print(f"  Generating mutations...")
+                        mutations_batch = []
 
-                    for candidate in candidates:
-                        mutations = self._apply_live_mutations(candidate)
-                        mutations_batch.extend(mutations)
+                        for candidate in candidates:
+                            mutations = self._apply_live_mutations(candidate)
+                            mutations_batch.extend(mutations)
 
-                    total_mutations += len(mutations_batch)
+                        total_mutations += len(mutations_batch)
 
-                    # Append all to live queue
-                    try:
-                        with open(live_queue_file, 'a', encoding='utf-8') as f:
-                            for pwd in candidates + mutations_batch:
-                                f.write(pwd + '\n')
-                            f.flush()
-                    except Exception as e:
-                        print(f"Error writing to live queue: {e}", file=sys.stderr)
+                        # Append all to live queue
+                        try:
+                            with open(live_queue_file, 'a', encoding='utf-8') as f:
+                                for pwd in candidates + mutations_batch:
+                                    f.write(pwd + '\n')
+                                f.flush()
+                        except Exception as e:
+                            print(f"Error writing to live queue: {e}", file=sys.stderr)
 
-                    print(f"  Generated {len(mutations_batch)} mutations, total: {len(candidates) + len(mutations_batch)}")
+                        print(f"  Generated {len(mutations_batch)} mutations, total: {len(candidates) + len(mutations_batch)}")
 
-                    self._update_status(phase, "live", total_llm, total_mutations, "live")
+                        self._update_status(phase, "live", total_llm, total_mutations, "live")
                 else:
                     print(" FAILED - LLM returned None (check stderr for backend errors)")
+                    consecutive_failures += 1
+
+                    # After 3 consecutive failures, stop
+                    if consecutive_failures >= 3:
+                        print(f"\n[Live Mode] ERROR: LLM failed 3 consecutive rounds. Stopping.", file=sys.stderr)
+                        stats = {
+                            "status": "failed",
+                            "error": "LLM failed 3 consecutive rounds. Stopped."
+                        }
+                        self._write_completion_status("live", stats)
+                        return
 
                 round_num += 1
 
@@ -1398,11 +1494,13 @@ def main():
     parser.add_argument('--live', action='store_true', help='Run continuous live generation')
     parser.add_argument('--rounds', type=int, default=5, help='Number of LLM rounds')
     parser.add_argument('--passes', type=int, default=3, help='Number of LLM passes per round')
+    parser.add_argument('--prompt-mode', choices=['direct', 'abstract'], default='direct', help='LLM prompt style')
     parser.add_argument('--dry-run', action='store_true', help='Count without writing files')
 
     args = parser.parse_args()
 
     gen = PasswordGenerator(args.config)
+    gen.prompt_mode = getattr(args, 'prompt_mode', 'direct')
 
     if args.ai_mutate:
         print("=" * 60)

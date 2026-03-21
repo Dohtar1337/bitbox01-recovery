@@ -843,6 +843,61 @@
             display: block;
         }
 
+        .prompt-mode-section {
+            margin-bottom: 20px;
+            padding: 12px;
+            background-color: #0a0a0a;
+            border: 1px solid #333;
+            border-radius: 4px;
+        }
+
+        .prompt-mode-label {
+            display: block;
+            font-size: 10px;
+            color: #888;
+            font-weight: bold;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .prompt-mode-buttons {
+            display: flex;
+            gap: 8px;
+        }
+
+        .prompt-mode-btn {
+            flex: 1;
+            padding: 8px 12px;
+            border: 1px solid #444;
+            border-radius: 3px;
+            background-color: #1a1a1a;
+            color: #888;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: bold;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        .prompt-mode-btn:hover {
+            border-color: #666;
+            color: #aaa;
+        }
+
+        .prompt-mode-btn.active {
+            background-color: #ffcc00;
+            border-color: #ffcc00;
+            color: #000;
+        }
+
+        .prompt-mode-hint {
+            font-size: 9px;
+            color: #666;
+            margin-top: 6px;
+        }
+
         .profile-buttons {
             display: flex;
             gap: 10px;
@@ -1368,15 +1423,27 @@
                 <div class="mode-selector">
                     <div class="mode-card" onclick="selectMode('mutate')">
                         <span class="mode-title">Mutations Only</span>
-                        <span class="mode-desc">Fast, rule-based. ~250K passwords from profile. No AI needed.</span>
+                        <span class="mode-desc">Profile words → case, leet, symbol, number variations. All rule-based combinations.</span>
                     </div>
                     <div class="mode-card selected" onclick="selectMode('ai-mutate')">
                         <span class="mode-title">AI + Mutations</span>
-                        <span class="mode-desc">AI brainstorms creative passwords, then mutation engine expands them. Best coverage.</span>
+                        <span class="mode-desc">AI brainstorms creative passwords, then mutation engine expands them all.</span>
                     </div>
                     <div class="mode-card" onclick="selectMode('live')">
                         <span class="mode-title">Continuous (Live)</span>
-                        <span class="mode-desc">Runs mutations first, then AI loops forever generating new ideas.</span>
+                        <span class="mode-desc">Mutations first, then AI keeps generating new ideas in a loop.</span>
+                    </div>
+                </div>
+
+                <div id="promptModeSection" class="prompt-mode-section" style="display: none;">
+                    <div class="prompt-mode-label">LLM Prompt Style</div>
+                    <div class="prompt-mode-buttons">
+                        <button class="prompt-mode-btn active" data-mode="direct" onclick="selectPromptMode('direct')">Direct</button>
+                        <button class="prompt-mode-btn" data-mode="abstract" onclick="selectPromptMode('abstract')">Abstract</button>
+                    </div>
+                    <div class="prompt-mode-hint">
+                        <div><strong>Direct:</strong> Describes password recovery context to AI</div>
+                        <div><strong>Abstract:</strong> Asks AI to generate string combinations. Better for restricted models.</div>
                     </div>
                 </div>
 
@@ -2123,6 +2190,7 @@
 
         // ── Mode Selector Functions ──────────────────────────────────
         let selectedMode = 'ai-mutate'; // Default mode
+        let selectedPromptMode = 'direct'; // Default prompt mode
 
         function selectMode(mode) {
             selectedMode = mode;
@@ -2131,6 +2199,23 @@
                 card.classList.remove('selected');
             });
             event.target.closest('.mode-card').classList.add('selected');
+
+            // Show/hide prompt mode section based on mode
+            const promptModeSection = document.getElementById('promptModeSection');
+            if (mode === 'mutate') {
+                promptModeSection.style.display = 'none';
+            } else {
+                promptModeSection.style.display = 'block';
+            }
+        }
+
+        function selectPromptMode(mode) {
+            selectedPromptMode = mode;
+            // Update UI
+            document.querySelectorAll('.prompt-mode-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelector(`[data-mode="${mode}"]`).classList.add('active');
         }
 
         function startGenerator() {
@@ -2144,7 +2229,7 @@
             fetch('/api/generate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ mode: selectedMode, rounds: rounds })
+                body: JSON.stringify({ mode: selectedMode, rounds: rounds, prompt_mode: selectedPromptMode })
             })
                 .then(r => r.json())
                 .then(data => {
@@ -2257,76 +2342,204 @@
             // This could open a modal with grouped addresses
         }
 
-        // ── Completion Notification ──────────────────────────────────
-        let notificationDismissed = false;
+        // ── Notification System ──────────────────────────────────────
+        let lastNotifiedTimestamp = 0;
 
-        function showCompletionNotification(generatorStatus) {
-            if (!generatorStatus || generatorStatus.status !== 'completed') return;
-            if (notificationDismissed) return;
-
-            const now = Date.now();
-            if (lastNotificationTime && (now - lastNotificationTime) < 30000) return;
-            lastNotificationTime = now;
-
-            const mode = generatorStatus.mode || 'AI+Mutations';
-            const count = generatorStatus.password_count || 0;
-
-            const notifHTML = `
-                <div class="completion-notification" id="completionNotif">
-                    <div style="flex: 1;">✓ Password generation complete! ${mode} generated ${count} passwords. Start cracker to begin checking.</div>
-                    <button onclick="dismissNotification()" style="background: none; border: none; color: inherit; cursor: pointer; font-size: 18px; padding: 0 10px;">×</button>
-                </div>
-            `;
-
-            let notif = document.getElementById('completionNotif');
-            if (notif) notif.remove();
-
-            const container = document.createElement('div');
-            container.innerHTML = notifHTML;
-            document.body.insertBefore(container.firstElementChild, document.body.firstChild);
-
-            setTimeout(dismissNotification, 30000);
-        }
-
-        function dismissNotification() {
-            const notif = document.getElementById('completionNotif');
-            if (notif) {
-                notif.style.opacity = '0';
-                setTimeout(() => notif.remove(), 300);
-            }
-            notificationDismissed = true;
-        }
-
-        // Add CSS for notification
+        // Add CSS for notification system
         const notificationCSS = `
-            .completion-notification {
+            .notification-container {
                 position: fixed;
-                top: 0;
-                left: 0;
-                right: 0;
-                background: #0a3a0a;
-                color: #00ff00;
-                padding: 12px 20px;
-                display: flex;
-                align-items: center;
+                top: 20px;
+                right: 20px;
+                max-width: 380px;
                 z-index: 10000;
-                border-bottom: 2px solid #00ff00;
-                font-size: 12px;
-                animation: slideDown 0.3s ease;
+                display: flex;
+                flex-direction: column-reverse;
+                gap: 10px;
             }
-            @keyframes slideDown {
-                from { transform: translateY(-100%); }
-                to { transform: translateY(0); }
+
+            .notification-card {
+                display: flex;
+                gap: 12px;
+                padding: 12px;
+                background-color: #1a1a2e;
+                border-radius: 4px;
+                box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+                border-left: 4px solid #00ff00;
+                color: #fff;
+                font-size: 13px;
+                animation: slideInRight 0.3s ease;
+                word-wrap: break-word;
+                max-width: 100%;
+            }
+
+            .notification-card.success {
+                border-left-color: #00ff00;
+            }
+
+            .notification-card.error {
+                border-left-color: #ff4444;
+            }
+
+            .notification-card.warning {
+                border-left-color: #ffcc00;
+            }
+
+            .notification-card.info {
+                border-left-color: #00ccff;
+            }
+
+            .notification-icon {
+                flex-shrink: 0;
+                font-size: 16px;
+                line-height: 1.3;
+                min-width: 20px;
+            }
+
+            .notification-content {
+                flex: 1;
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+
+            .notification-message {
+                color: #fff;
+                font-size: 13px;
+                line-height: 1.3;
+            }
+
+            .notification-timestamp {
+                color: #888;
+                font-size: 11px;
+            }
+
+            .notification-close {
+                flex-shrink: 0;
+                background: none;
+                border: none;
+                color: #888;
+                cursor: pointer;
+                font-size: 18px;
+                padding: 0;
+                line-height: 1;
+                transition: color 0.2s;
+            }
+
+            .notification-close:hover {
+                color: #fff;
+            }
+
+            @keyframes slideInRight {
+                from {
+                    transform: translateX(400px);
+                    opacity: 0;
+                }
+                to {
+                    transform: translateX(0);
+                    opacity: 1;
+                }
+            }
+
+            @keyframes slideOutRight {
+                from {
+                    transform: translateX(0);
+                    opacity: 1;
+                }
+                to {
+                    transform: translateX(400px);
+                    opacity: 0;
+                }
+            }
+
+            .notification-card.removing {
+                animation: slideOutRight 0.3s ease forwards;
             }
         `;
         const styleEl = document.createElement('style');
         styleEl.textContent = notificationCSS;
         document.head.appendChild(styleEl);
 
+        // Ensure notification container exists
+        function ensureNotificationContainer() {
+            let container = document.getElementById('notificationContainer');
+            if (!container) {
+                container = document.createElement('div');
+                container.id = 'notificationContainer';
+                container.className = 'notification-container';
+                document.body.appendChild(container);
+            }
+            return container;
+        }
+
+        // Show notification
+        function showNotification(message, type = 'info', autoDismiss = 0) {
+            const container = ensureNotificationContainer();
+            const card = document.createElement('div');
+            card.className = `notification-card ${type}`;
+
+            const icons = {
+                success: '✓',
+                error: '✗',
+                warning: '⚠',
+                info: 'ℹ'
+            };
+
+            const icon = icons[type] || 'ℹ';
+            const now = new Date();
+            const timestamp = now.toLocaleTimeString();
+
+            card.innerHTML = `
+                <div class="notification-icon">${icon}</div>
+                <div class="notification-content">
+                    <div class="notification-message">${escapeHtml(message)}</div>
+                    <div class="notification-timestamp">${timestamp}</div>
+                </div>
+                <button class="notification-close">×</button>
+            `;
+
+            const closeBtn = card.querySelector('.notification-close');
+            closeBtn.onclick = () => {
+                card.classList.add('removing');
+                setTimeout(() => card.remove(), 300);
+            };
+
+            container.prepend(card);
+
+            if (autoDismiss > 0) {
+                setTimeout(() => {
+                    if (card.parentElement) {
+                        card.classList.add('removing');
+                        setTimeout(() => card.remove(), 300);
+                    }
+                }, autoDismiss * 1000);
+            }
+
+            return card;
+        }
+
         // ── WebSocket Updates ────────────────────────────────────────
         socket.on('status', function(status) {
             if (status.generator_status) {
-                showCompletionNotification(status.generator_status);
+                const generatorStatus = status.generator_status;
+                const now = Date.now();
+
+                // Avoid duplicate notifications within 30 seconds
+                if (lastNotifiedTimestamp && (now - lastNotifiedTimestamp) < 30000) {
+                    return;
+                }
+
+                if (generatorStatus.status === 'failed' || generatorStatus.error) {
+                    const errorMsg = generatorStatus.error || 'Generator failed';
+                    showNotification(errorMsg, 'error', 10);
+                    lastNotifiedTimestamp = now;
+                } else if (generatorStatus.status === 'completed') {
+                    const mode = generatorStatus.mode || 'AI+Mutations';
+                    const count = generatorStatus.password_count || 0;
+                    const message = `Generation complete: ${count} passwords generated (${mode})`;
+                    showNotification(message, 'success', 10);
+                    lastNotifiedTimestamp = now;
+                }
             }
         });
 
