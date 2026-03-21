@@ -45,6 +45,7 @@ class ProfileParser:
             "hobbies": [],
             "pets": [],
             "priority_roots": [],
+            "custom_subs": [],
             "other": []
         }
 
@@ -821,6 +822,8 @@ CRITICAL FORMAT RULES:
         print(f"\n[LLM Phase] {num_rounds} rounds x {num_passes} passes = {num_rounds * num_passes} total steps")
 
         status_file = self.state_dir / "generator_status.json"
+        consecutive_empty = 0
+        auto_stop_flag = False
 
         for round_num in range(1, num_rounds + 1):
             print(f"\n[LLM Round {round_num} / {num_rounds}]")
@@ -881,6 +884,9 @@ CRITICAL FORMAT RULES:
 
                 # Small delay between passes
                 time.sleep(1)
+
+            if auto_stop_flag:
+                break
 
         return total_llm, total_written
 

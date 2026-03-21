@@ -219,14 +219,16 @@ class DerivationLogger:
     def __init__(self, state_dir: Path):
         self.db_path = Path(state_dir) / "derivations.db"
         self._lock = threading.Lock()
+        self._conn = None
         self._init_db()
 
     def _init_db(self):
-        """Initialize database and tables."""
+        """Initialize database and tables with persistent connection."""
         with self._lock:
-            conn = sqlite3.connect(str(self.db_path))
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("""
+            self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA synchronous=NORMAL")
+            self._conn.execute("""
                 CREATE TABLE IF NOT EXISTS derivations (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     timestamp TEXT,
@@ -240,20 +242,17 @@ class DerivationLogger:
                     status TEXT DEFAULT 'miss'
                 )
             """)
-            conn.execute("""
+            self._conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_password_timestamp
                 ON derivations(password, timestamp)
             """)
-            conn.commit()
-            conn.close()
+            self._conn.commit()
 
     def log_batch(self, entries: List[Dict]):
-        """Insert batch of derivation entries efficiently."""
+        """Insert batch of derivation entries efficiently using persistent connection."""
         if not entries:
             return
         with self._lock:
-            conn = sqlite3.connect(str(self.db_path))
-            conn.execute("PRAGMA journal_mode=WAL")
             rows = [
                 (
                     e.get("timestamp"),
@@ -268,35 +267,32 @@ class DerivationLogger:
                 )
                 for e in entries
             ]
-            conn.executemany("""
+            self._conn.executemany("""
                 INSERT INTO derivations
                 (timestamp, password, standard, account, chain, address_index, address, derivation_path, status)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, rows)
-            conn.commit()
-            conn.close()
+            self._conn.commit()
 
     def get_for_password(self, password: str, limit: int = 1000) -> List[Dict]:
         """Retrieve all addresses for a password."""
         with self._lock:
-            conn = sqlite3.connect(str(self.db_path))
-            conn.row_factory = sqlite3.Row
-            cursor = conn.execute("""
+            self._conn.row_factory = sqlite3.Row
+            cursor = self._conn.execute("""
                 SELECT * FROM derivations
                 WHERE password = ?
                 ORDER BY timestamp DESC
                 LIMIT ?
             """, (password, limit))
             rows = [dict(row) for row in cursor.fetchall()]
-            conn.close()
+            self._conn.row_factory = None
         return rows
 
     def get_recent(self, n: int = 50) -> List[Dict]:
         """Return last N distinct passwords with their address count."""
         with self._lock:
-            conn = sqlite3.connect(str(self.db_path))
-            conn.row_factory = sqlite3.Row
-            cursor = conn.execute("""
+            self._conn.row_factory = sqlite3.Row
+            cursor = self._conn.execute("""
                 SELECT password, timestamp, COUNT(*) as address_count
                 FROM derivations
                 GROUP BY password
@@ -304,8 +300,15 @@ class DerivationLogger:
                 LIMIT ?
             """, (n,))
             rows = [dict(row) for row in cursor.fetchall()]
-            conn.close()
+            self._conn.row_factory = None
         return rows
+
+    def close(self):
+        """Close persistent connection."""
+        with self._lock:
+            if self._conn:
+                self._conn.close()
+                self._conn = None
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -328,10 +331,12 @@ def _cpu_worker_check_batch(batch):
     cracker.backup_files = backup_files
     cracker.address_gap_limit = address_gap_limit
 
+    all_results = []  # Collect results for ALL passwords in batch
+
     for batch_item in batch:
         password = batch_item[0]
         backups = batch_item[1]
-        all_addresses = []
+        password_addresses = []
 
         # App-level PBKDF2 — ONCE per password
         stretched = hashlib.pbkdf2_hmac('sha512', password.encode('utf-8'),
@@ -364,7 +369,7 @@ def _cpu_worker_check_batch(batch):
                             try:
                                 address = str(chain_key.AddressIndex(index).PublicKey().ToAddress())
                                 derivation_path = f"m/{path_num}'/0'/{account}'/{chain}/{index}"
-                                all_addresses.append({
+                                password_addresses.append({
                                     "standard": standard,
                                     "account": account,
                                     "chain": chain,
@@ -388,7 +393,9 @@ def _cpu_worker_check_batch(batch):
                             except Exception:
                                 continue
 
-    return {"found": False, "password": password, "all_addresses": all_addresses}
+        all_results.append({"password": password, "all_addresses": password_addresses})
+
+    return {"found": False, "batch_results": all_results}
 
 
 def _gpu_worker_derive_addresses(args):
@@ -665,7 +672,7 @@ class BitBoxCracker:
         # Submit to persistent CPU process pool (no per-batch overhead)
         found_result = None
         completed_results = {}  # password -> {last_address, found}
-        all_derivations = []  # Collect all addresses for logging
+        all_derivations = []  # Only populated on FOUND for logging
 
         pool = self._get_pool()
         futures = {pool.submit(_gpu_worker_derive_addresses, item): item for item in work_items}
@@ -680,15 +687,7 @@ class BitBoxCracker:
                     if result.get("found"):
                         found_result = result
                         completed_results[pwd] = result.get("address", "")
-                        # Cancel remaining futures
-                        for f in futures:
-                            f.cancel()
-                        break
-                    else:
-                        addr = result.get("last_address", "")
-                        if pwd and addr:
-                            completed_results[pwd] = addr
-                        # Collect all addresses for logging
+                        # Collect addresses only for the found result
                         all_addr_list = result.get("all_addresses", [])
                         if all_addr_list:
                             now = datetime.now().isoformat()
@@ -702,13 +701,21 @@ class BitBoxCracker:
                                     "address_index": addr_info.get("index"),
                                     "address": addr_info.get("address"),
                                     "derivation_path": addr_info.get("path"),
-                                    "status": "miss"
+                                    "status": "hit"
                                 })
+                        # Cancel remaining futures
+                        for f in futures:
+                            f.cancel()
+                        break
+                    else:
+                        addr = result.get("last_address", "")
+                        if pwd and addr:
+                            completed_results[pwd] = addr
             except Exception as e:
                 logger.debug(f"Worker error: {e}")
 
-        # ── Log all derivations to SQLite ──
-        if all_derivations:
+        # ── Log derivations to SQLite only on FOUND ──
+        if all_derivations and found_result:
             self.derivation_logger.log_batch(all_derivations)
 
         # ── Update feed (one entry per password) ──
@@ -752,7 +759,7 @@ class BitBoxCracker:
             worker_batches.append(batch[i:i + CPU_BATCH_SIZE])
 
         found_result = None
-        all_derivations = []  # Collect all addresses for logging
+        all_derivations = []  # Only populated on FOUND for logging
         pool = self._get_pool()
         futures = {pool.submit(_cpu_worker_check_batch, wb): wb for wb in worker_batches}
 
@@ -764,32 +771,33 @@ class BitBoxCracker:
                 if result:
                     if result.get("found"):
                         found_result = result
+                        # Collect addresses only for the found password
+                        batch_results = result.get("batch_results", [])
+                        now = datetime.now().isoformat()
+                        for pwd_result in batch_results:
+                            pwd = pwd_result.get("password", "")
+                            all_addr_list = pwd_result.get("all_addresses", [])
+                            if all_addr_list and pwd:
+                                for addr_info in all_addr_list:
+                                    all_derivations.append({
+                                        "timestamp": now,
+                                        "password": pwd,
+                                        "standard": addr_info.get("standard"),
+                                        "account": addr_info.get("account"),
+                                        "chain": addr_info.get("chain"),
+                                        "address_index": addr_info.get("index"),
+                                        "address": addr_info.get("address"),
+                                        "derivation_path": addr_info.get("path"),
+                                        "status": "hit"
+                                    })
                         for f in futures:
                             f.cancel()
                         break
-                    else:
-                        # Collect all addresses for logging
-                        all_addr_list = result.get("all_addresses", [])
-                        pwd = result.get("password", "")
-                        if all_addr_list and pwd:
-                            now = datetime.now().isoformat()
-                            for addr_info in all_addr_list:
-                                all_derivations.append({
-                                    "timestamp": now,
-                                    "password": pwd,
-                                    "standard": addr_info.get("standard"),
-                                    "account": addr_info.get("account"),
-                                    "chain": addr_info.get("chain"),
-                                    "address_index": addr_info.get("index"),
-                                    "address": addr_info.get("address"),
-                                    "derivation_path": addr_info.get("path"),
-                                    "status": "miss"
-                                })
             except Exception as e:
                 logger.debug(f"Worker error: {e}")
 
-        # ── Log all derivations to SQLite ──
-        if all_derivations:
+        # ── Log derivations to SQLite only on FOUND ──
+        if all_derivations and found_result:
             self.derivation_logger.log_batch(all_derivations)
 
         # Feed entries
@@ -930,11 +938,12 @@ class BitBoxCracker:
                         elif control == "stop":
                             self.running = False
 
-                        # Save checkpoint
-                        self.state.save_checkpoint(
-                            str(tier_file), line_num,
-                            self.total_checked, list(self.speed_history)
-                        )
+                        # Save checkpoint every 5 batches to reduce I/O overhead
+                        if self.total_checked % (batch_size * 5) < batch_size:
+                            self.state.save_checkpoint(
+                                str(tier_file), line_num,
+                                self.total_checked, list(self.speed_history)
+                            )
 
                         if result and result.get("found"):
                             found = True
@@ -1010,8 +1019,9 @@ class BitBoxCracker:
 
     def _send_telegram(self, result: Dict):
         """Send Telegram notification."""
-        token = self.config.get("telegram_bot_token")
-        chat_id = self.config.get("telegram_chat_id")
+        notif = self.config.get("notifications", {}).get("telegram", {})
+        token = notif.get("bot_token") or self.config.get("telegram_bot_token")
+        chat_id = notif.get("chat_id") or self.config.get("telegram_chat_id")
         if not token or not chat_id:
             return
 
