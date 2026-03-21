@@ -217,6 +217,26 @@ class PasswordDecomposer:
     """
 
     @staticmethod
+    def _find_alpha_boundary(s: str, from_start: bool = True) -> int:
+        """Find where contiguous alpha characters end.
+
+        from_start=True:  scans left-to-right, returns index of first non-alpha char
+                          e.g., "Samsung!1" -> 7  (s[:7]="Samsung", s[7:]="!1")
+        from_start=False: scans right-to-left, returns index of last non-alpha char + 1
+                          e.g., "123Samsung" -> 3  (s[:3]="123", s[3:]="Samsung")
+        """
+        if from_start:
+            for i, c in enumerate(s):
+                if not c.isalpha():
+                    return i
+            return len(s)  # All alpha
+        else:
+            for i in range(len(s) - 1, -1, -1):
+                if not s[i].isalpha():
+                    return i + 1
+            return 0  # All alpha
+
+    @staticmethod
     def decompose(passwords: List[str]) -> Dict:
         """Decompose passwords into roots and affixes."""
         roots = set()
@@ -227,38 +247,47 @@ class PasswordDecomposer:
             if not pwd or len(pwd) < 3:
                 continue
 
-            # Find where alpha part ends and non-alpha begins (suffix extraction)
-            # e.g., "Samsung!1" -> root="Samsung", suffix="!1"
-            # e.g., "Samsung123" -> root="Samsung", suffix="123"
-            # e.g., "123Samsung" -> prefix="123", root="Samsung"
+            # --- Suffix extraction (most common: Word + suffix) ---
+            # Find where leading alpha chars end: "Samsung!1" -> boundary=7
+            boundary = PasswordDecomposer._find_alpha_boundary(pwd, from_start=True)
+            if boundary >= 3 and boundary < len(pwd):
+                root = pwd[:boundary]
+                suffix = pwd[boundary:]
+                roots.add(root)
+                roots.add(root.lower())
+                roots.add(root.capitalize())
+                if len(suffix) <= 8:
+                    suffixes.add(suffix)
 
-            # Try suffix extraction (most common: Word + suffix)
-            for i in range(len(pwd) - 1, 0, -1):
-                alpha_part = pwd[:i]
-                suffix_part = pwd[i:]
+            # --- Prefix extraction (less common: prefix + Word) ---
+            # Find where trailing alpha chars start: "123Samsung" -> boundary=3
+            boundary2 = PasswordDecomposer._find_alpha_boundary(pwd, from_start=False)
+            if boundary2 > 0 and (len(pwd) - boundary2) >= 3:
+                prefix = pwd[:boundary2]
+                root = pwd[boundary2:]
+                if len(prefix) <= 6:
+                    prefixes.add(prefix)
+                    roots.add(root)
+                    roots.add(root.lower())
+                    roots.add(root.capitalize())
 
-                # Root must be at least 3 chars and mostly alphabetic
-                if len(alpha_part) >= 3 and sum(c.isalpha() for c in alpha_part) / len(alpha_part) >= 0.7:
-                    # Suffix must contain digits or symbols
-                    if any(c.isdigit() or not c.isalnum() for c in suffix_part):
-                        roots.add(alpha_part)
-                        roots.add(alpha_part.lower())
-                        roots.add(alpha_part.capitalize())
-                        if len(suffix_part) <= 8:  # Reasonable suffix length
-                            suffixes.add(suffix_part)
-                        break
-
-            # Try prefix extraction (less common: prefix + Word)
-            for i in range(1, len(pwd)):
-                prefix_part = pwd[:i]
-                alpha_part = pwd[i:]
-
-                if len(alpha_part) >= 3 and sum(c.isalpha() for c in alpha_part) / len(alpha_part) >= 0.7:
-                    if any(c.isdigit() or not c.isalnum() for c in prefix_part) and len(prefix_part) <= 6:
-                        prefixes.add(prefix_part)
-                        roots.add(alpha_part)
-                        roots.add(alpha_part.lower())
-                        break
+            # --- Mixed patterns like "Samsung123!A" ---
+            # Split on transitions between alpha and non-alpha runs
+            parts = re.findall(r'[A-Za-z]+|[^A-Za-z]+', pwd)
+            if len(parts) >= 2:
+                # First alpha run of 3+ chars is likely the root
+                for part in parts:
+                    if part.isalpha() and len(part) >= 3:
+                        roots.add(part)
+                        roots.add(part.lower())
+                        roots.add(part.capitalize())
+                # Non-alpha runs are suffix/prefix material
+                for j, part in enumerate(parts):
+                    if not part.isalpha() and len(part) <= 8:
+                        if j == 0:
+                            prefixes.add(part)
+                        else:
+                            suffixes.add(part)
 
             # Also add the full password as a word if it's all alpha
             if pwd.isalpha() and len(pwd) >= 3:
@@ -267,9 +296,9 @@ class PasswordDecomposer:
                 roots.add(pwd.capitalize())
 
         return {
-            "roots": list(roots),
-            "suffixes": list(suffixes),
-            "prefixes": list(prefixes),
+            "roots": sorted(roots),
+            "suffixes": sorted(suffixes),
+            "prefixes": sorted(prefixes),
         }
 
 
