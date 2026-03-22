@@ -6,6 +6,7 @@ Manages state files, serves dashboard, and coordinates cracker/generator process
 
 import json
 import logging
+import os
 import re
 import signal
 import sqlite3
@@ -530,8 +531,8 @@ class BitBoxServer:
 
         # Flask app
         self.app = Flask(__name__)
-        self.app.config["SECRET_KEY"] = "bitbox-recovery"
-        self.socketio = SocketIO(self.app, cors_allowed_origins="*", async_mode="gevent")
+        self.app.config["SECRET_KEY"] = os.urandom(24).hex()
+        self.socketio = SocketIO(self.app, cors_allowed_origins=["http://localhost:3010", "http://127.0.0.1:3010"], async_mode="gevent")
 
         # State tracking
         self.last_found_state = None
@@ -1024,7 +1025,6 @@ class BitBoxServer:
         config_response = {
             "target_address": self.config.get("target_address", ""),
             "backups_count": len(self.config.get("backups", [])),
-            "backups": self.config.get("backups", []),
             "accounts": self.config.get("accounts", list(range(10))),
             "standards": self.config.get("derivation_standards", ["BIP49", "BIP44", "BIP84"]),
             "gap_limit": self.config.get("address_gap_limit", 50),

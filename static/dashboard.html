@@ -2255,11 +2255,12 @@
                         const statusText = row.found ? 'FOUND' : 'miss';
                         const maskedPwd = '●●●●●●●';
 
+                        const safePwd = escapeHtml(row.password).replace(/'/g, '&#39;').replace(/\\/g, '\\\\');
                         return `
-                            <div class="cracker-feed-row ${statusClass}" onclick="togglePasswordMask(this); expandDerivationDetails('${row.password}')">
+                            <div class="cracker-feed-row ${statusClass}" onclick="togglePasswordMask(this); expandDerivationDetails('${safePwd}')">
                                 <div class="cracker-feed-time">${time}</div>
                                 <div class="cracker-feed-password masked" data-password="${escapeHtml(row.password)}" title="Click to reveal">${maskedPwd}</div>
-                                <div class="cracker-feed-addresses" onclick="event.stopPropagation(); showAddressList('${row.password}', ${row.addr_count})">${row.addr_count} addrs</div>
+                                <div class="cracker-feed-addresses" onclick="event.stopPropagation(); showAddressList('${safePwd}', ${parseInt(row.addr_count) || 0})">${row.addr_count} addrs</div>
                                 <div class="cracker-feed-status ${statusClass}">${statusText}</div>
                             </div>
                         `;
