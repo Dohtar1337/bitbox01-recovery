@@ -32,6 +32,7 @@ candidates/
 # Personal data files (use *.example versions as templates)
 passwords.csv
 personal_info.txt
+profile.txt
 
 # Found password result
 FOUND_PASSWORD.txt
