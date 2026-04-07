@@ -232,7 +232,9 @@ class PasswordGenerator:
         """Load configuration from JSON file."""
         try:
             with open(config_path, 'r') as f:
-                return json.load(f)
+                config = json.load(f)
+                config["_config_path"] = config_path
+                return config
         except FileNotFoundError:
             print(f"Error: Config file '{config_path}' not found.", file=sys.stderr)
             sys.exit(1)
@@ -257,8 +259,8 @@ class PasswordGenerator:
         raw_subs = self.profile_data.get("custom_subs", [])
         self.custom_subs = {}
         for entry in raw_subs:
-            # Parse "a=4" or "a→4" or "a:4" formats
-            for sep in ['=', '→', ':', '-']:
+            # Parse "a=4" or "a->4" or "a:4" formats
+            for sep in ['=', '->', ':', '-']:
                 if sep in entry:
                     parts = entry.split(sep, 1)
                     key = parts[0].strip().lower()
@@ -280,7 +282,7 @@ class PasswordGenerator:
         if self.profile_data.get("passwords"):
             self.password_patterns = PasswordPatternAnalyzer.analyze(self.profile_data["passwords"])
 
-        # Note: Password decomposition removed — LLM handles pattern analysis better
+        # Note: Password decomposition removed -- LLM handles pattern analysis better
 
         # Fallback: Load from passwords.csv if profile didn't provide passwords
         if not words or not self.profile_data.get("passwords"):
@@ -361,7 +363,7 @@ class PasswordGenerator:
                 if backend.get("api_key"):
                     headers["Authorization"] = f"Bearer {backend['api_key']}"
 
-                timeout = 300 if backend_type == "llamacpp" else 30
+                timeout = 300 if backend_type == "llamacpp" else 120
                 response = requests.post(endpoint, json=payload, headers=headers, timeout=timeout)
                 response.raise_for_status()
                 data = response.json()
@@ -469,8 +471,8 @@ class PasswordGenerator:
                     line = parts[1].strip()
 
             # Remove bullet points and dashes
-            if line.startswith(('- ', '* ', '• ', '— ')):
-                line = line.lstrip('-*•— ').strip()
+            if line.startswith(('- ', '* ', '* ', '-- ')):
+                line = line.lstrip('-**-- ').strip()
 
             # Remove backticks and quotes
             line = line.strip('`"\'').strip()
@@ -546,7 +548,7 @@ class PasswordGenerator:
         lines = []
 
         if self.priority_roots:
-            lines.append(f"⭐ HIGH PRIORITY ROOT WORDS (most likely in the password): {', '.join(self.priority_roots)}")
+            lines.append(f"[*] HIGH PRIORITY ROOT WORDS (most likely in the password): {', '.join(self.priority_roots)}")
 
         if self.profile_data.get("passwords"):
             lines.append(f"KNOWN OLD PASSWORDS: {', '.join(self.profile_data['passwords'][:5])}")
@@ -588,8 +590,9 @@ class PasswordGenerator:
         if pass_num == 1:
             priority_hint = ""
             if self.priority_roots:
-                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
-            
+                caps = [w.capitalize() for w in self.priority_roots]
+                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\nAlso use capitalized forms: {', '.join(caps)}\n\n"
+
             return f"""I am trying to remember a password I created for myself around 2017-2018. I need help brainstorming what it could have been based on my personal information.
 
 Here is what I remember about myself and my habits back then:
@@ -602,7 +605,7 @@ Please help me brainstorm 100 possible passwords I might have created. I typical
 Rules:
 - One password per line
 - No explanations, headers, or numbering
-- Include variations with numbers, symbols, capitalization
+- IMPORTANT: Include BOTH lowercase and Capitalized versions of each root word (e.g., myword AND Myword)
 - Think about what a person with this profile would pick in 2017-2018
 - No spaces within passwords
 - Each password MUST be between {self.password_length_min} and {self.password_length_max} characters long
@@ -621,8 +624,9 @@ List 100 guesses:"""
         elif pass_num == 2:
             priority_hint = ""
             if self.priority_roots:
-                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
-            
+                caps = [w.capitalize() for w in self.priority_roots]
+                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\nAlso use capitalized forms: {', '.join(caps)}\n\n"
+
             return f"""I'm still trying to remember my old password from 2018. Here's my profile again:
 
 {profile_str}
@@ -652,8 +656,9 @@ List 100 more possible passwords I might have used:"""
         elif pass_num == 3:
             priority_hint = ""
             if self.priority_roots:
-                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
-            
+                caps = [w.capitalize() for w in self.priority_roots]
+                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\nAlso use capitalized forms: {', '.join(caps)}\n\n"
+
             return f"""I created a password in 2018 and I've been unable to recall it. The common guesses didn't work.
 
 My profile:
@@ -694,7 +699,8 @@ List 100 creative password guesses:"""
             angle = angles[(pass_num - 4) % len(angles)]
             priority_hint = ""
             if self.priority_roots:
-                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
+                caps = [w.capitalize() for w in self.priority_roots]
+                priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\nAlso use capitalized forms: {', '.join(caps)}\n\n"
             
             return f"""I'm brainstorming passwords I might have created in 2018. Help me think of more options.
 
@@ -740,7 +746,7 @@ CRITICAL FORMAT RULES:
 Generate 500 strings:"""
 
         elif pass_num == 2:
-            return f"""Create 500 more unique text strings from these words. This time focus on: compound words (joining 2-3 words), leet speak substitutions (a→@, e→3, s→$), years (2016-2019) appended, common suffixes (!!, #1, @123). One per line, no explanations.
+            return f"""Create 500 more unique text strings from these words. This time focus on: compound words (joining 2-3 words), leet speak substitutions (a->@, e->3, s->$), years (2016-2019) appended, common suffixes (!!, #1, @123). One per line, no explanations.
 
 Words: {words}
 
@@ -757,7 +763,7 @@ CRITICAL FORMAT RULES:
 Generate 500 strings:"""
 
         elif pass_num == 3:
-            return f"""Generate 500 creative text strings. Combine these words in unexpected ways — abbreviations, acronyms, reversed words, phonetic spellings, words with numbers replacing letters. One per line only.
+            return f"""Generate 500 creative text strings. Combine these words in unexpected ways -- abbreviations, acronyms, reversed words, phonetic spellings, words with numbers replacing letters. One per line only.
 
 Words: {words}
 
@@ -808,8 +814,11 @@ CRITICAL FORMAT RULES:
         except:
             pass
 
-    def generate_llm_candidates_multipass(self, num_passes: int = 3, num_rounds: int = 5) -> Tuple[int, int]:
-        """Generate candidates via multi-pass LLM brainstorming."""
+    def generate_llm_candidates_multipass(self, num_passes: int = 3, num_rounds: int = 5,
+                                           phase_offset: int = 0) -> Tuple[int, int]:
+        """Generate candidates via multi-pass LLM brainstorming.
+        phase_offset: number of candidates already generated in prior phases (for progress display).
+        """
         self.base_words = self._load_base_words()
 
         if not self.base_words:
@@ -833,12 +842,15 @@ CRITICAL FORMAT RULES:
 
                 # Write progress BEFORE the LLM call so dashboard shows current step
                 self._write_progress(status_file, "running", "ai-mutate", {
+                    "phase": "llm_creative",
+                    "phase_num": 3,
+                    "total_phases": 3,
+                    "detail": f"LLM Round {round_num}/{num_rounds}, Pass {pass_num}/{num_passes}...",
                     "current_round": round_num,
                     "total_rounds": num_rounds,
                     "current_pass": pass_num,
                     "total_passes": num_passes,
-                    "candidates_so_far": total_llm,
-                    "written_so_far": total_written,
+                    "candidates_so_far": phase_offset + total_written,
                 })
 
                 prompt = self._get_llm_prompt_multi_pass(pass_num)
@@ -874,12 +886,15 @@ CRITICAL FORMAT RULES:
 
                 # Update progress after completion
                 self._write_progress(status_file, "running", "ai-mutate", {
+                    "phase": "llm_creative",
+                    "phase_num": 3,
+                    "total_phases": 3,
+                    "detail": f"LLM Round {round_num}/{num_rounds}, Pass {pass_num}/{num_passes} done",
                     "current_round": round_num,
                     "total_rounds": num_rounds,
                     "current_pass": pass_num,
                     "total_passes": num_passes,
-                    "candidates_so_far": total_llm,
-                    "written_so_far": total_written,
+                    "candidates_so_far": phase_offset + total_written,
                 })
 
                 # Small delay between passes
@@ -1140,10 +1155,14 @@ CRITICAL FORMAT RULES:
         other_words = [w for w in words if w.lower() not in priority_set]
 
         # 1. Case variations
+        case_variants = {}  # word -> [Variant, VARIANT, vArIaNt]
         for word in priority_words + other_words:
+            variants = []
             for variant in self._case_variations(word):
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "case"
+                    variants.append(variant)
+            case_variants[word] = variants
 
         # 2. Leet speak
         for word in priority_words + other_words:
@@ -1151,23 +1170,36 @@ CRITICAL FORMAT RULES:
                 if self._is_valid_password(variant) and self._add_to_seen(variant):
                     yield variant, "leet"
 
-        # 3. Number suffixes
+        # 3. Number suffixes -- apply to ALL case variants (myword123 AND Myword123)
         for word in priority_words + other_words:
-            for variant in self._number_suffixes(word):
-                if self._is_valid_password(variant) and self._add_to_seen(variant):
-                    yield variant, "number_suffix"
+            all_forms = case_variants.get(word, [word])
+            # Always include original word
+            if word not in all_forms:
+                all_forms = [word] + all_forms
+            for form in all_forms:
+                for variant in self._number_suffixes(form):
+                    if self._is_valid_password(variant) and self._add_to_seen(variant):
+                        yield variant, "number_suffix"
 
-        # 4. Number prefixes (NEW)
+        # 4. Number prefixes -- apply to all case variants
         for word in priority_words + other_words:
-            for variant in self._number_prefixes(word):
-                if self._is_valid_password(variant) and self._add_to_seen(variant):
-                    yield variant, "number_prefix"
+            all_forms = case_variants.get(word, [word])
+            if word not in all_forms:
+                all_forms = [word] + all_forms
+            for form in all_forms:
+                for variant in self._number_prefixes(form):
+                    if self._is_valid_password(variant) and self._add_to_seen(variant):
+                        yield variant, "number_prefix"
 
-        # 5. Symbol suffixes
+        # 5. Symbol suffixes -- apply to all case variants
         for word in priority_words + other_words:
-            for variant in self._symbol_suffixes(word):
-                if self._is_valid_password(variant) and self._add_to_seen(variant):
-                    yield variant, "symbol_suffix"
+            all_forms = case_variants.get(word, [word])
+            if word not in all_forms:
+                all_forms = [word] + all_forms
+            for form in all_forms:
+                for variant in self._symbol_suffixes(form):
+                    if self._is_valid_password(variant) and self._add_to_seen(variant):
+                        yield variant, "symbol_suffix"
 
         # 6. Character doubling (NEW)
         for word in priority_words + other_words:
@@ -1456,80 +1488,765 @@ CRITICAL FORMAT RULES:
         except Exception as e:
             print(f"Warning: Could not write status file: {e}", file=sys.stderr)
 
+    def _build_roots_suffixes_prefixes(self) -> Tuple[List[str], List[str], List[str]]:
+        """
+        Build the three core lists from profile data:
+        - Roots: base words (from priority_roots, names, cities, etc. -- NOT known passwords)
+        - Suffixes: things appended after root (numbers, symbols, combos)
+        - Prefixes: things prepended before root (small set)
+
+        Known passwords are decomposed to learn patterns, not used as roots.
+        """
+        roots = set()
+        suffixes = set()
+        prefixes = set()
+
+        # -- Roots from profile sections (NOT passwords) --
+        for w in self.priority_roots:
+            roots.add(w)
+        for section in ["names", "cities", "brands", "hobbies", "pets"]:
+            for w in self.profile_data.get(section, []):
+                if len(w) >= 3 and ' ' not in w:
+                    roots.add(w)
+
+        # Auto-expand case variants for all roots
+        case_expanded = set()
+        for r in list(roots):
+            case_expanded.add(r)
+            case_expanded.add(r.lower())
+            case_expanded.add(r.capitalize())
+            if len(r) > 1:
+                case_expanded.add(r.upper())
+        roots = case_expanded
+
+        # -- Decompose known passwords to learn suffixes --
+        known_passwords = self.profile_data.get("passwords", [])
+        root_words_lower = set(r.lower() for r in roots)
+        for pwd in known_passwords:
+            pwd_lower = pwd.lower()
+            for rw in sorted(root_words_lower, key=len, reverse=True):
+                if pwd_lower.startswith(rw):
+                    suffix = pwd[len(rw):]
+                    if suffix:
+                        suffixes.add(suffix)
+                    break
+                elif pwd_lower.endswith(rw):
+                    prefix = pwd[:len(pwd) - len(rw)]
+                    if prefix:
+                        prefixes.add(prefix)
+                    break
+
+        # -- Items from [other] section: classify as suffix/prefix/root --
+        for item in self.profile_data.get("other", []):
+            item = item.strip()
+            if not item:
+                continue
+            if item.isdigit() or all(c in '0123456789!@#$%^&*' for c in item):
+                suffixes.add(item)
+            elif len(item) >= 3 and item.isalpha():
+                roots.add(item)
+
+        # -- Dates -> suffix candidates --
+        for date_str in self.profile_data.get("dates", []):
+            parts = re.split(r'[./\-]', date_str)
+            if len(parts) >= 2:
+                suffixes.add(''.join(parts))           # 15031990
+                for combo in itertools.permutations(parts[:3]):
+                    joined = ''.join(combo)
+                    if 2 <= len(joined) <= 8:
+                        suffixes.add(joined)
+                # Also just the year part
+                for p in parts:
+                    if len(p) == 4 and p.isdigit():
+                        suffixes.add(p)
+                    elif len(p) == 2 and p.isdigit():
+                        suffixes.add(p)
+
+        # -- Built-in common suffixes (always included) --
+        builtin_numbers = [
+            '1', '2', '3', '4', '5', '6', '7', '8', '9', '0',
+            '11', '12', '13', '21', '22', '23', '69', '77', '88', '99',
+            '123', '321', '234', '007',
+            '1234', '4321',
+            '12345', '54321', '123456',
+            '2016', '2017', '2018', '2019', '2020',
+        ]
+        builtin_symbols = ['!', '!!', '?', '@', '#', '$', '*', '.', '_']
+        builtin_combos = [
+            '!@', '!@#', '!1', '1!',
+            '123!', '1234!', '12345!', '123!!',
+            '1!', '1@', '1#',
+        ]
+        for s in builtin_numbers + builtin_symbols + builtin_combos:
+            suffixes.add(s)
+        # Number+symbol combos
+        for num in ['1', '12', '123', '1234', '12345']:
+            for sym in ['!', '@', '#', '!!', '!@#']:
+                suffixes.add(num + sym)
+
+        # -- Built-in prefixes (small set -- most passwords don't have them) --
+        builtin_prefixes = ['1', '12', '123', '2018', '2019']
+        for p in builtin_prefixes:
+            prefixes.add(p)
+
+        # -- Merge custom blocks from UI (state/custom_blocks.json) --
+        custom_blocks_file = self.state_dir / "custom_blocks.json"
+        if custom_blocks_file.exists():
+            try:
+                with open(custom_blocks_file, 'r') as f:
+                    blocks = json.load(f)
+                for r in blocks.get("roots", []):
+                    r = r.strip()
+                    if r and len(r) >= 2:
+                        roots.add(r)
+                for s in blocks.get("suffixes", []):
+                    s = s.strip()
+                    if s:
+                        suffixes.add(s)
+                for p in blocks.get("prefixes", []):
+                    p = p.strip()
+                    if p:
+                        prefixes.add(p)
+                print(f"  [Custom blocks] Merged from UI: +{len(blocks.get('roots',[]))} roots, +{len(blocks.get('suffixes',[]))} suffixes, +{len(blocks.get('prefixes',[]))} prefixes")
+            except Exception as e:
+                print(f"  Warning: Could not read custom_blocks.json: {e}", file=sys.stderr)
+
+        # Sort for deterministic output (priority roots first)
+        priority_lower = set(r.lower() for r in self.priority_roots)
+        roots_list = sorted(roots, key=lambda r: (0 if r.lower() in priority_lower else 1, r))
+        suffixes_list = sorted(suffixes, key=lambda s: len(s))
+        prefixes_list = sorted(prefixes, key=lambda p: len(p))
+
+        return roots_list, suffixes_list, prefixes_list
+
+    def _update_config_tiers(self):
+        """Scan candidates dir and update config.json tiers to match actual files."""
+        candidate_files = sorted(self.candidates_dir.glob("*.txt"))
+        if not candidate_files:
+            return
+
+        tiers = []
+        for f in candidate_files:
+            if f.stat().st_size > 0:  # Skip empty files
+                name = f.stem  # e.g. "tier1_mutations"
+                tiers.append({"name": name, "file": f.name})
+
+        # Update config in memory and on disk
+        self.config["tiers"] = tiers
+        config_path = Path(self.config.get("_config_path", "config.json"))
+        try:
+            with open(config_path, 'r', encoding='utf-8') as f:
+                config_data = json.load(f)
+            config_data["tiers"] = tiers
+            with open(config_path, 'w', encoding='utf-8') as f:
+                json.dump(config_data, f, indent=4, ensure_ascii=False)
+            print(f"  Updated config.json tiers: {[t['file'] for t in tiers]}")
+        except Exception as e:
+            print(f"  Warning: Could not update config tiers: {e}", file=sys.stderr)
+
     def generate_ai_mutate(self, num_passes: int = 3, num_rounds: int = 5) -> Tuple[int, int, int]:
         """
-        AI + Mutations pipeline: LLM brainstorms → results become extra base words → full mutation engine.
-        Returns (llm_count, mutation_t1+t2+t3, total_written)
+        AI + Mutations pipeline V3: LLM first, mutations second.
+        Phase 1: LLM suggests creative roots, suffixes, prefixes + creative passwords (3-4 calls)
+        Phase 2: Mutations expand all roots with prefix x root x suffix (instant)
+        Returns (llm_count, mutation_total, total_written)
         """
+        import time as _time
+        t0 = _time.time()
+
         self._write_running_status("ai-mutate")
+        status_file = self.state_dir / "generator_status.json"
 
-        print("\n[AI-Mutate Phase] Starting AI brainstorming + mutation pipeline")
+        print("\n[AI-Mutate V3] LLM First -> Mutations Second")
+        print("=" * 60)
 
-        # Step 1: Run LLM multi-pass brainstorming
-        print("\n[AI-Mutate] Step 1: LLM brainstorming")
-        llm_count, llm_written = self.generate_llm_candidates_multipass(
-            num_passes=num_passes,
-            num_rounds=num_rounds
-        )
-        print(f"  LLM generated: {llm_count}, written: {llm_written}")
-
-        # Check if LLM phase failed completely
-        if llm_count == 0:
-            print(f"\n[AI-Mutate] ERROR: LLM refused all requests. No candidates generated.")
-            status = {
-                "status": "failed",
-                "error": "LLM refused all requests. Try Abstract prompt mode or use an uncensored model."
-            }
-            self._write_completion_status("ai-mutate", status)
-            return 0, 0, 0
-
-        # Step 2: Collect all LLM-generated passwords as additional base words
-        print("\n[AI-Mutate] Step 2: Collecting LLM results")
-        llm_candidates = set()
-
-        # Read all tier*_llm_*.txt files from candidates/
-        for llm_file in self.candidates_dir.glob("tier*_llm_*.txt"):
-            try:
-                with open(llm_file, 'r', encoding='utf-8', errors='ignore') as f:
-                    for line in f:
-                        line = line.strip()
-                        if line:
-                            llm_candidates.add(line)
-            except Exception as e:
-                print(f"  Warning: Could not read {llm_file}: {e}", file=sys.stderr)
-
-        print(f"  Collected {len(llm_candidates)} unique LLM candidates")
-
-        # Step 3: Merge with existing base words
         self.base_words = self._load_base_words()
-        original_base_count = len(self.base_words)
+        print(f"[{_time.time()-t0:.1f}s] Loaded {len(self.base_words)} base words, {len(self.priority_roots)} priority roots")
 
-        # Merge LLM results into base words
-        combined_words = list(set(self.base_words) | llm_candidates)
+        # Build initial lists from profile (instant)
+        roots, suffixes, prefixes = self._build_roots_suffixes_prefixes()
+        print(f"[{_time.time()-t0:.1f}s] Profile lists: {len(roots)} roots, {len(suffixes)} suffixes, {len(prefixes)} prefixes")
 
-        print(f"  Original base words: {original_base_count}")
-        print(f"  Combined with LLM results: {len(combined_words)}")
+        # -- Phase 1: LLM (all LLM calls happen here) ------------------
+        total_llm_calls = num_passes + 1  # 1 for roots/suffixes + num_passes for creative
+        current_llm_call = 0
 
-        # Step 4: Run the full mutation engine on the COMBINED set (pass directly to avoid reload)
-        print("\n[AI-Mutate] Step 3: Running mutation engine on combined set")
-        t1, t2, t3 = self.generate_mutations(dry_run=False, words_override=combined_words)
+        print(f"\n[Phase 1/2] LLM Phase ({total_llm_calls} calls planned)")
 
-        mutation_total = t1 + t2 + t3
-        print(f"  Mutations - Tier 1: {t1}, Tier 2: {t2}, Tier 3: {t3}")
-        print(f"  Total mutations: {mutation_total}")
+        # -- LLM Call 1: Extract roots + suffixes + prefixes --
+        current_llm_call += 1
+        print(f"\n  [LLM {current_llm_call}/{total_llm_calls}] Extracting roots, suffixes, prefixes...")
+        self._write_progress(status_file, "running", "ai-mutate", {
+            "phase": "llm",
+            "phase_num": 1,
+            "total_phases": 2,
+            "detail": f"LLM call {current_llm_call}/{total_llm_calls}: extracting roots/suffixes/prefixes...",
+            "candidates_so_far": 0,
+            "llm_call": current_llm_call,
+            "total_llm_calls": total_llm_calls,
+        })
 
-        # Write completion status
+        t_llm = _time.time()
+        llm_roots, llm_suffixes, llm_prefixes = self._llm_extract_roots_suffixes_prefixes()
+        print(f"  [{_time.time()-t0:.1f}s] LLM responded in {_time.time()-t_llm:.1f}s")
+        print(f"  LLM roots: {len(llm_roots)} -- {llm_roots[:10]}")
+        print(f"  LLM suffixes: {len(llm_suffixes)} -- {llm_suffixes[:10]}")
+        print(f"  LLM prefixes: {len(llm_prefixes)} -- {llm_prefixes[:10]}")
+
+        # Merge LLM results into lists
+        existing_roots = set(roots)
+        for r in llm_roots:
+            for form in [r, r.lower(), r.capitalize()]:
+                if form not in existing_roots:
+                    roots.append(form)
+                    existing_roots.add(form)
+
+        # Also add programmatic root variants (reversed, truncated, typos)
+        programmatic_roots = self._generate_programmatic_root_variants(list(existing_roots))
+        for r in programmatic_roots:
+            if r not in existing_roots:
+                roots.append(r)
+                existing_roots.add(r)
+        print(f"  [{_time.time()-t0:.1f}s] +{len(programmatic_roots)} programmatic variants (reversed, truncated, typos)")
+
+        existing_suffixes = set(suffixes)
+        for s in llm_suffixes:
+            if s not in existing_suffixes:
+                suffixes.append(s)
+                existing_suffixes.add(s)
+
+        existing_prefixes = set(prefixes)
+        for p in llm_prefixes:
+            if p not in existing_prefixes:
+                prefixes.append(p)
+                existing_prefixes.add(p)
+
+        print(f"  [{_time.time()-t0:.1f}s] Combined: {len(roots)} roots, {len(suffixes)} suffixes, {len(prefixes)} prefixes")
+
+        # -- LLM Calls 2+: Creative full passwords --
+        llm_passwords_total = 0
+        llm_written_total = 0
+
+        for pass_num in range(1, num_passes + 1):
+            current_llm_call += 1
+            print(f"\n  [LLM {current_llm_call}/{total_llm_calls}] Creative passwords (pass {pass_num}/{num_passes})...")
+            self._write_progress(status_file, "running", "ai-mutate", {
+                "phase": "llm",
+                "phase_num": 1,
+                "total_phases": 2,
+                "detail": f"LLM call {current_llm_call}/{total_llm_calls}: creative passwords pass {pass_num}...",
+                "candidates_so_far": llm_written_total,
+                "llm_call": current_llm_call,
+                "total_llm_calls": total_llm_calls,
+            })
+
+            t_llm = _time.time()
+            prompt = self._get_llm_prompt_multi_pass(pass_num)
+            response = self._call_llm(prompt)
+            elapsed = _time.time() - t_llm
+
+            if response:
+                print(f"  [{_time.time()-t0:.1f}s] LLM responded in {elapsed:.1f}s, {len(response)} chars")
+                candidates = self._parse_llm_response(response)
+                candidates = self._filter_relevant(candidates)
+                llm_passwords_total += len(candidates)
+
+                output_file = self.candidates_dir / f"tier1_llm_p{pass_num}.txt"
+                written = self._write_candidates(output_file, candidates, append=False)
+                llm_written_total += written
+                print(f"  Parsed {len(candidates)} candidates, wrote {written} to {output_file.name}")
+            else:
+                print(f"  [{_time.time()-t0:.1f}s] LLM FAILED after {elapsed:.1f}s")
+
+            _time.sleep(1)
+
+        print(f"\n  [{_time.time()-t0:.1f}s] Phase 1 complete: {llm_passwords_total} LLM passwords")
+
+        # -- Phase 2: Mutations (instant) ------------------------------
+        print(f"\n[Phase 2/2] Mutations: {len(prefixes)} prefixes x {len(roots)} roots x {len(suffixes)} suffixes")
+        self._write_progress(status_file, "running", "ai-mutate", {
+            "phase": "mutations",
+            "phase_num": 2,
+            "total_phases": 2,
+            "detail": f"Generating {len(prefixes)}x{len(roots)}x{len(suffixes)} combinations...",
+            "candidates_so_far": llm_written_total,
+        })
+
+        t_mut = _time.time()
+        mutation_count, mutation_written = self._prefix_root_suffix_pipeline(
+            roots, suffixes, prefixes, status_file
+        )
+        print(f"  [{_time.time()-t0:.1f}s] Mutations done in {_time.time()-t_mut:.1f}s: {mutation_count:,} generated, {mutation_written:,} written")
+
+        total_written = llm_written_total + mutation_written
+
+        # -- Write known passwords directly --
+        known = self.profile_data.get("passwords", [])
+        if known:
+            known_file = self.candidates_dir / "tier0_known.txt"
+            known_valid = [p for p in known if self._is_valid_password(p) and self._add_to_seen(p)]
+            if known_valid:
+                self._write_candidates(known_file, known_valid, append=False)
+                total_written += len(known_valid)
+                print(f"  [{_time.time()-t0:.1f}s] Wrote {len(known_valid)} known passwords to tier0_known.txt")
+
+        # -- Update config.json tiers --
+        self._update_config_tiers()
+
+        # -- Summary --
         stats = {
-            "llm_candidates": llm_count,
-            "mutations_t1": t1,
-            "mutations_t2": t2,
-            "mutations_t3": t3,
-            "total_mutations": mutation_total,
-            "total_written": llm_written + mutation_total
+            "roots": len(roots),
+            "suffixes": len(suffixes),
+            "prefixes": len(prefixes),
+            "mutations": mutation_written,
+            "llm_creative": llm_written_total,
+            "total": total_written,
         }
         self._write_completion_status("ai-mutate", stats)
 
-        return llm_count, mutation_total, llm_written + mutation_total
+        elapsed_total = _time.time() - t0
+        print(f"\n{'=' * 60}")
+        print(f"AI-Mutate V3 Complete in {elapsed_total:.1f}s")
+        print(f"  Roots: {len(roots)}, Suffixes: {len(suffixes)}, Prefixes: {len(prefixes)}")
+        print(f"  LLM passwords: {llm_written_total}")
+        print(f"  Mutations: {mutation_written:,}")
+        print(f"  Total: {total_written:,}")
+
+        return llm_passwords_total, mutation_written, total_written
+
+    def _llm_extract_roots_suffixes_prefixes(self) -> Tuple[List[str], List[str], List[str]]:
+        """Ask LLM to suggest creative roots, suffixes, and prefixes. Single call."""
+        profile_str = self._format_profile_for_llm()
+
+        prompt = f"""I'm trying to remember a password I created around 2017-2018. Based on my profile, suggest password building blocks.
+
+My profile:
+{profile_str}
+
+Output THREE sections exactly as shown. Each item on its own line.
+
+[ROOTS]
+Base words I might have used (misspellings, abbreviations, reversed, phonetic, nicknames, both lowercase and Capitalized). 30-50 words, letters only, no numbers or symbols.
+
+[SUFFIXES]
+Number/symbol patterns I might have appended AFTER the root word. Think creatively: years, PINs, symbol combos, number+symbol. 20-30 entries.
+
+[PREFIXES]
+Things I might have put BEFORE the root word. Usually numbers or symbols. 5-10 entries.
+
+Rules:
+- One item per line within each section
+- NO explanations, NO numbering, NO bullet points
+- Start immediately with [ROOTS]
+
+[ROOTS]"""
+
+        response = self._call_llm(prompt)
+        if not response:
+            return [], [], []
+
+        # Prepend [ROOTS] since the prompt ends with it
+        response = "[ROOTS]\n" + response
+
+        roots = []
+        suffixes = []
+        prefixes = []
+        current_section = None
+
+        for line in response.split('\n'):
+            line = line.strip()
+            if not line:
+                continue
+
+            # Check for section headers
+            line_upper = line.upper().strip('[]')
+            if 'ROOT' in line_upper and line.startswith('['):
+                current_section = 'roots'
+                continue
+            elif 'SUFFIX' in line_upper and line.startswith('['):
+                current_section = 'suffixes'
+                continue
+            elif 'PREFIX' in line_upper and line.startswith('['):
+                current_section = 'prefixes'
+                continue
+
+            # Clean the line
+            cleaned = line.strip('`"\'').strip()
+            # Remove numbering
+            if cleaned and cleaned[0].isdigit():
+                parts = cleaned.split('.', 1) if '.' in cleaned[:5] else cleaned.split(')', 1) if ')' in cleaned[:5] else [cleaned]
+                if len(parts) > 1:
+                    cleaned = parts[1].strip()
+            cleaned = cleaned.lstrip('-**-- ').strip()
+
+            if not cleaned:
+                continue
+
+            if current_section == 'roots':
+                # Roots must be alphabetic only
+                if cleaned.isalpha() and 3 <= len(cleaned) <= 15:
+                    roots.append(cleaned)
+            elif current_section == 'suffixes':
+                # Suffixes: numbers, symbols, or combos (no spaces)
+                if ' ' not in cleaned and len(cleaned) <= 10:
+                    suffixes.append(cleaned)
+            elif current_section == 'prefixes':
+                if ' ' not in cleaned and len(cleaned) <= 10:
+                    prefixes.append(cleaned)
+
+        return list(set(roots)), list(set(suffixes)), list(set(prefixes))
+
+    def _generate_programmatic_root_variants(self, roots: List[str]) -> List[str]:
+        """Generate root variants programmatically: reversed, truncated, typos."""
+        variants = set()
+        # Only apply to priority roots to keep it focused
+        priority_lower = set(r.lower() for r in self.priority_roots)
+        priority_roots = [r for r in roots if r.lower() in priority_lower]
+
+        for root in priority_roots:
+            low = root.lower()
+            # Reversed
+            rev = low[::-1]
+            variants.add(rev)
+            variants.add(rev.capitalize())
+
+            # Truncated (drop last 1-2 chars)
+            if len(low) > 4:
+                variants.add(low[:-1])
+                variants.add(low[:-1].capitalize())
+                variants.add(low[:-2])
+                variants.add(low[:-2].capitalize())
+
+            # Doubled last char
+            variants.add(low + low[-1])
+            variants.add((low + low[-1]).capitalize())
+
+            # Common keyboard typos
+            typo_map = {'a': 's', 's': 'a', 'e': 'r', 'r': 'e', 'd': 'f', 'f': 'd',
+                        'i': 'o', 'o': 'i', 'k': 'l', 'l': 'k'}
+            for i, c in enumerate(low):
+                if c in typo_map:
+                    typo = low[:i] + typo_map[c] + low[i+1:]
+                    variants.add(typo)
+                    variants.add(typo.capitalize())
+
+        # Remove any that are already in the input
+        existing = set(roots)
+        return [v for v in variants if v not in existing and len(v) >= 3]
+
+    def _prefix_root_suffix_pipeline(self, roots: List[str], suffixes: List[str],
+                                      prefixes: List[str], status_file) -> Tuple[int, int]:
+        """
+        Core generation: prefix x root x suffix.
+        Also adds leet speak variants, reversed roots, and exhaustive numbers for priority roots.
+        Returns (total_generated, total_written).
+        """
+        output_file = self.candidates_dir / "tier1_mutations.txt"
+        batch = []
+        total = 0
+        written = 0
+
+        # -- Step 1: root + suffix (the bulk -- most passwords are just root+suffix) --
+        for root in roots:
+            # Bare root
+            if self._is_valid_password(root) and self._add_to_seen(root):
+                batch.append(root)
+                total += 1
+
+            for suffix in suffixes:
+                candidate = root + suffix
+                if self._is_valid_password(candidate) and self._add_to_seen(candidate):
+                    batch.append(candidate)
+                    total += 1
+
+            if len(batch) >= 10000:
+                written += self._write_candidates(output_file, batch, append=(written > 0))
+                self._write_progress(status_file, "running", "ai-mutate", {
+                    "phase": "mutations",
+                    "phase_num": 2,
+                    "total_phases": 3,
+                    "detail": f"root+suffix: {total:,} generated...",
+                    "candidates_so_far": total,
+                })
+                batch = []
+
+        # -- Step 2: prefix + root (+ optional suffix) --
+        for prefix in prefixes:
+            for root in roots:
+                # prefix + root (no suffix)
+                candidate = prefix + root
+                if self._is_valid_password(candidate) and self._add_to_seen(candidate):
+                    batch.append(candidate)
+                    total += 1
+
+                # prefix + root + common suffixes
+                for suffix in ['!', '!!', '123', '!@#']:
+                    candidate = prefix + root + suffix
+                    if self._is_valid_password(candidate) and self._add_to_seen(candidate):
+                        batch.append(candidate)
+                        total += 1
+
+        if len(batch) >= 10000:
+            written += self._write_candidates(output_file, batch, append=(written > 0))
+            batch = []
+
+        # -- Step 3: Leet speak roots + suffixes --
+        for root in roots:
+            for leet_form in self._leet_speak_variations(root):
+                for suffix in ['', '1', '123', '12345', '!', '123!']:
+                    candidate = leet_form + suffix
+                    if self._is_valid_password(candidate) and self._add_to_seen(candidate):
+                        batch.append(candidate)
+                        total += 1
+
+        if len(batch) >= 10000:
+            written += self._write_candidates(output_file, batch, append=(written > 0))
+            batch = []
+
+        # -- Step 4: Exhaustive 00-999 for priority roots only --
+        priority_lower = set(r.lower() for r in self.priority_roots)
+        priority_forms = [r for r in roots if r.lower() in priority_lower]
+        for form in priority_forms:
+            for i in range(100):
+                candidate = form + f"{i:02d}"
+                if self._is_valid_password(candidate) and self._add_to_seen(candidate):
+                    batch.append(candidate)
+                    total += 1
+            for i in range(1000):
+                candidate = form + f"{i:03d}"
+                if self._is_valid_password(candidate) and self._add_to_seen(candidate):
+                    batch.append(candidate)
+                    total += 1
+            for year in range(1950, 2026):
+                candidate = form + str(year)
+                if self._is_valid_password(candidate) and self._add_to_seen(candidate):
+                    batch.append(candidate)
+                    total += 1
+
+        if len(batch) >= 10000:
+            written += self._write_candidates(output_file, batch, append=(written > 0))
+            batch = []
+
+        # -- Step 5: Reversed roots --
+        for root in roots:
+            rev = root[::-1]
+            for suffix in ['', '123', '!']:
+                candidate = rev + suffix
+                if self._is_valid_password(candidate) and self._add_to_seen(candidate):
+                    batch.append(candidate)
+                    total += 1
+
+        # -- Step 6: Two-word combos (only if manageable) --
+        combo_file = self.candidates_dir / "tier2_combos.txt"
+        combo_batch = []
+        if len(roots) <= 30:
+            for w1 in roots:
+                for w2 in roots:
+                    if w1.lower() == w2.lower():
+                        continue
+                    for combo in [w1 + w2, w1 + '_' + w2]:
+                        if self._is_valid_password(combo) and self._add_to_seen(combo):
+                            combo_batch.append(combo)
+                            total += 1
+
+        # -- Final flush --
+        if batch:
+            written += self._write_candidates(output_file, batch, append=(written > 0))
+        if combo_batch:
+            written += self._write_candidates(combo_file, combo_batch, append=False)
+
+        # -- Keyboard patterns (small static set) --
+        kb_batch = []
+        for pattern in self._keyboard_patterns():
+            if self._is_valid_password(pattern) and self._add_to_seen(pattern):
+                kb_batch.append(pattern)
+                total += 1
+        if kb_batch:
+            written += self._write_candidates(self.candidates_dir / "tier3_keyboard.txt", kb_batch, append=False)
+
+        return total, written
+
+    def generate_hashcat(self, hashcat_mode='rules', rules=None, mask='', limit=10000000):
+        """Generate candidates using hashcat --stdout mode."""
+        import subprocess as _sp
+        import time as _time
+        t0 = _time.time()
+
+        self._write_running_status("hashcat")
+        status_file = self.state_dir / "generator_status.json"
+
+        hc_path_raw = self.config.get("hashcat", {}).get("path", "hashcat")
+        hc_path = str(Path(hc_path_raw).resolve())
+        hc_dir = str(Path(hc_path).parent)  # hashcat needs to run from its own dir for OpenCL
+
+        # Verify hashcat exists
+        try:
+            result = _sp.run([hc_path, "--version"], capture_output=True, text=True, timeout=10, cwd=hc_dir)
+            print(f"[{_time.time()-t0:.1f}s] Hashcat found: {result.stdout.strip()}")
+        except (FileNotFoundError, _sp.TimeoutExpired) as e:
+            print(f"ERROR: hashcat not found at '{hc_path}': {e}", file=sys.stderr)
+            self._write_completion_status("hashcat", {"status": "failed", "error": f"hashcat not found at '{hc_path}'"})
+            return 0, 0
+
+        # Build input wordlist from profile
+        self.base_words = self._load_base_words()
+        roots, suffixes, prefixes = self._build_roots_suffixes_prefixes()
+
+        input_file = self.candidates_dir / "hashcat_input.txt"
+        with open(input_file, 'w', encoding='utf-8') as f:
+            written_words = set()
+            for word in roots + self.base_words:
+                if word not in written_words:
+                    f.write(word + '\n')
+                    written_words.add(word)
+        print(f"[{_time.time()-t0:.1f}s] Wrote {len(written_words)} input words to {input_file.name}")
+
+        # Build hashcat command
+        cmd = [hc_path, "--stdout"]
+
+        if hashcat_mode == "rules":
+            rule_files = rules or self.config.get("hashcat", {}).get("default_rules", ["best64.rule"])
+            for rf in rule_files:
+                # Resolve rule path: if bare name, look in hashcat's rules/ dir
+                rf_path = Path(rf)
+                if not rf_path.is_absolute() and not rf_path.exists():
+                    rf_path = Path(hc_dir) / "rules" / rf
+                cmd.extend(["-r", str(rf_path.resolve())])
+            cmd.append(str(input_file.resolve()))
+            print(f"[{_time.time()-t0:.1f}s] Rules mode: {rule_files}")
+
+        elif hashcat_mode == "mask":
+            cmd.extend(["-a", "3"])
+            if mask:
+                cmd.append(mask)
+            else:
+                print("ERROR: --hashcat-mask required for mask mode", file=sys.stderr)
+                self._write_completion_status("hashcat", {"status": "failed", "error": "No mask provided"})
+                return 0, 0
+            print(f"[{_time.time()-t0:.1f}s] Mask mode: {mask}")
+
+        elif hashcat_mode == "combinator":
+            suffix_file = self.candidates_dir / "hashcat_suffixes.txt"
+            with open(suffix_file, 'w', encoding='utf-8') as f:
+                # Add empty line so combinator also outputs bare roots
+                f.write('\n')
+                for s in suffixes:
+                    f.write(s + '\n')
+            cmd.extend(["-a", "1", str(input_file.resolve()), str(suffix_file.resolve())])
+            print(f"[{_time.time()-t0:.1f}s] Combinator mode: {len(written_words)} roots x {len(suffixes)+1} suffixes")
+
+        elif hashcat_mode == "hybrid":
+            cmd.extend(["-a", "6", str(input_file.resolve())])
+            if mask:
+                cmd.append(mask)
+            else:
+                cmd.append("?d?d?d")  # default: append 3 digits
+            print(f"[{_time.time()-t0:.1f}s] Hybrid mode: wordlist + {mask or '?d?d?d'}")
+
+        print(f"[{_time.time()-t0:.1f}s] Command: {' '.join(cmd)}")
+
+        # Run hashcat and stream output
+        output_file = self.candidates_dir / f"tier_hashcat_{hashcat_mode}.txt"
+
+        self._write_progress(status_file, "running", "hashcat", {
+            "phase": hashcat_mode,
+            "phase_num": 1,
+            "total_phases": 1,
+            "detail": f"Starting hashcat {hashcat_mode}...",
+            "candidates_so_far": 0,
+        })
+
+        try:
+            proc = _sp.Popen(cmd, stdout=_sp.PIPE, stderr=_sp.PIPE, cwd=hc_dir)
+        except Exception as e:
+            print(f"ERROR: Failed to start hashcat: {e}", file=sys.stderr)
+            self._write_completion_status("hashcat", {"status": "failed", "error": str(e)})
+            return 0, 0
+
+        batch = []
+        total = 0
+        written = 0
+        skipped = 0
+
+        try:
+            for line in iter(proc.stdout.readline, b''):
+                candidate = line.decode('utf-8', errors='replace').strip()
+                if not candidate:
+                    continue
+
+                total += 1
+
+                if self._is_valid_password(candidate) and self._add_to_seen(candidate):
+                    batch.append(candidate)
+                else:
+                    skipped += 1
+
+                if len(batch) >= 10000:
+                    written += self._write_candidates(output_file, batch, append=(written > 0))
+                    batch = []
+
+                    self._write_progress(status_file, "running", "hashcat", {
+                        "phase": hashcat_mode,
+                        "phase_num": 1,
+                        "total_phases": 1,
+                        "detail": f"{hashcat_mode}: {written:,} written, {skipped:,} filtered ({_time.time()-t0:.0f}s)",
+                        "candidates_so_far": written,
+                    })
+
+                    # Check limit
+                    if written >= limit:
+                        print(f"[{_time.time()-t0:.1f}s] Reached candidate limit ({limit:,}), stopping hashcat")
+                        proc.terminate()
+                        break
+
+            # Final flush
+            if batch:
+                written += self._write_candidates(output_file, batch, append=(written > 0))
+
+            proc.wait(timeout=5)
+
+        except Exception as e:
+            print(f"ERROR during hashcat execution: {e}", file=sys.stderr)
+            proc.kill()
+
+        # Read stderr for any hashcat errors
+        try:
+            stderr_output = proc.stderr.read().decode('utf-8', errors='replace').strip()
+            if stderr_output:
+                print(f"[Hashcat stderr] {stderr_output[:500]}")
+        except:
+            pass
+
+        # Clean up temp files
+        for tmp in [input_file, self.candidates_dir / "hashcat_suffixes.txt"]:
+            if tmp.exists():
+                try:
+                    tmp.unlink()
+                except:
+                    pass
+
+        # Update config tiers
+        self._update_config_tiers()
+
+        elapsed = _time.time() - t0
+        stats = {
+            "mode": hashcat_mode,
+            "total_generated": total,
+            "total_written": written,
+            "filtered": skipped,
+            "elapsed_seconds": round(elapsed, 1),
+            "total": written,
+        }
+        self._write_completion_status("hashcat", stats)
+
+        print(f"\n{'=' * 60}")
+        print(f"Hashcat Complete in {elapsed:.1f}s")
+        print(f"  Mode: {hashcat_mode}")
+        print(f"  Generated: {total:,}")
+        print(f"  Written: {written:,}")
+        print(f"  Filtered: {skipped:,} (duplicates/invalid length)")
+
+        return total, written
 
     def _apply_live_mutations(self, candidate: str) -> List[str]:
         """Apply richer mutations for live mode candidates."""
@@ -1614,7 +2331,8 @@ CRITICAL FORMAT RULES:
                 profile_str = self._format_profile_for_llm()
                 priority_hint = ""
                 if self.priority_roots:
-                    priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\n\n"
+                    caps = [w.capitalize() for w in self.priority_roots]
+                    priority_hint = f"Focus at least 80% of your guesses on these high-priority root words: {', '.join(self.priority_roots)}\nAlso use capitalized forms: {', '.join(caps)}\n\n"
                 prompt = f"""I'm trying to remember a password I created for myself in 2018. Here is my profile:
 
 {profile_str}
@@ -1732,6 +2450,11 @@ def main():
     parser.add_argument('--mutate', action='store_true', help='Run mutation engine')
     parser.add_argument('--ai-mutate', action='store_true', help='Run AI brainstorming then mutate all results')
     parser.add_argument('--live', action='store_true', help='Run continuous live generation')
+    parser.add_argument('--hashcat', action='store_true', help='Run hashcat candidate generation')
+    parser.add_argument('--hashcat-mode', choices=['rules', 'mask', 'combinator', 'hybrid'], default='rules')
+    parser.add_argument('--hashcat-rules', default='', help='Comma-separated rule file names')
+    parser.add_argument('--hashcat-mask', default='', help='Mask pattern for mask/hybrid modes')
+    parser.add_argument('--hashcat-limit', type=int, default=10000000, help='Max candidates from hashcat')
     parser.add_argument('--rounds', type=int, default=3, help='Number of LLM rounds')
     parser.add_argument('--passes', type=int, default=3, help='Number of LLM passes per round')
     parser.add_argument('--prompt-mode', choices=['direct', 'abstract'], default='direct', help='LLM prompt style')
@@ -1757,6 +2480,18 @@ def main():
 
     elif args.live:
         gen.generate_live()
+
+    elif args.hashcat:
+        print("=" * 60)
+        print("HASHCAT CANDIDATE GENERATION")
+        print("=" * 60)
+        rules = [r.strip() for r in args.hashcat_rules.split(',') if r.strip()] if args.hashcat_rules else None
+        total, written = gen.generate_hashcat(
+            hashcat_mode=args.hashcat_mode,
+            rules=rules,
+            mask=args.hashcat_mask,
+            limit=args.hashcat_limit,
+        )
 
     else:
         if args.llm:
@@ -1800,7 +2535,7 @@ def main():
             }
             gen._write_completion_status("mutate", stats)
 
-        if not args.llm and not args.mutate and not args.ai_mutate and not args.live:
+        if not args.llm and not args.mutate and not args.ai_mutate and not args.live and not args.hashcat:
             print("Error: Specify --llm, --mutate, --ai-mutate, or --live", file=sys.stderr)
             sys.exit(1)
 

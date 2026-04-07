@@ -36,6 +36,17 @@ profile.txt
 
 # Found password result
 FOUND_PASSWORD.txt
+found.json
+
+# Hashcat portable (download separately, ~270MB)
+hashcat-*/
+
+# Temp files
+*.bak
+*.tmp
+*~
+custom_blocks.json
+test_words.txt
 
 # IDE
 .vscode/

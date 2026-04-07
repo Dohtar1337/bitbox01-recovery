@@ -20,6 +20,7 @@ Built for recovering access to a BitBox01 wallet when you've forgotten the devic
 - [API Endpoints](#api-endpoints)
 - [GPU Setup](#gpu-setup)
 - [Files](#files)
+- [Hashcat Integration](#hashcat-integration)
 - [Troubleshooting](#troubleshooting)
 
 ---
@@ -35,9 +36,10 @@ The BitBox01 protects your Bitcoin with a password transformed through multiple 
 
 If any derived address matches your target, the password is correct and access is recovered.
 
-The tool implements two generation modes:
+The tool implements three generation modes:
 - **Mutations Only**: Fast deterministic variants (case changes, numbers, symbols, dates)
 - **AI + Mutations**: LLM brainstorming combined with mutations
+- **Hashcat Engine**: Industry-standard password candidate generation using hashcat rules, masks, and combinators
 
 And two compute modes:
 - **GPU**: CUDA-accelerated PBKDF2 (91% of compute time), fallback to CPU for BIP derivation
@@ -222,6 +224,12 @@ python generator.py --llm --mutate --rounds 5
 
 # Continuous live mode (mutations first, then LLM rounds in loop)
 python generator.py --live --prompt-mode direct
+
+# Hashcat rules-based generation (requires hashcat, see below)
+python generator.py --hashcat --hashcat-mode rules
+
+# Hashcat mask attack (e.g., word + 4 digits)
+python generator.py --hashcat --hashcat-mode mask --hashcat-mask "driska?d?d?d?d"
 ```
 
 ### 5. Run
@@ -331,6 +339,68 @@ Supports multi-backend fallback chain with local llama.cpp AND OpenRouter.
 | `llm.temperature` | LLM creativity (0.0–2.0). 0.85 is balanced. |
 | `llm.max_tokens` | Max tokens per LLM response (default 2000). |
 
+### Hashcat Settings
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `hashcat.path` | `"hashcat"` | Path to hashcat binary. Use relative path for portable installs (e.g., `hashcat-6.2.6/hashcat.exe`). |
+| `hashcat.default_rules` | `["best64.rule"]` | Rule files used when no specific rules are selected. |
+
+---
+
+## Hashcat Integration
+
+Hashcat is used in `--stdout` mode only (no hashing, CPU-only) to generate password candidates. The GPU stays free for the cracker. Output files are fully compatible with the cracker pipeline.
+
+### Setup
+
+1. Download hashcat from [hashcat.net](https://hashcat.net/hashcat/)
+2. Extract to `hashcat-6.2.6/` inside the project folder (or anywhere, and set the path in config)
+3. Verify: `hashcat-6.2.6/hashcat.exe --version`
+
+### Attack Modes
+
+| Mode | CLI | Description |
+|------|-----|-------------|
+| Rules | `--hashcat-mode rules` | Apply rule files (best64, dive, etc.) to input words. Best general-purpose mode. |
+| Mask | `--hashcat-mode mask --hashcat-mask "?u?l?l?l?d?d?d"` | Brute-force with character classes. Good for known patterns. |
+| Combinator | `--hashcat-mode combinator` | Combine roots with suffixes (root+suffix pairs). |
+| Hybrid | `--hashcat-mode hybrid --hashcat-mask "?d?d?d"` | Wordlist + appended mask (e.g., word + 3 digits). |
+
+### Mask Character Classes
+
+| Class | Characters |
+|-------|-----------|
+| `?l` | a-z |
+| `?u` | A-Z |
+| `?d` | 0-9 |
+| `?s` | Special characters |
+| `?a` | All printable |
+
+### CLI Examples
+
+```powershell
+# Rules: apply best64.rule to profile words
+python generator.py --hashcat --hashcat-mode rules
+
+# Rules: multiple rule files
+python generator.py --hashcat --hashcat-mode rules --hashcat-rules best64.rule dive.rule
+
+# Mask: exactly "Driska" + 5 digits
+python generator.py --hashcat --hashcat-mode mask --hashcat-mask "Driska?d?d?d?d?d"
+
+# Hybrid: all profile words + 3 digits appended
+python generator.py --hashcat --hashcat-mode hybrid --hashcat-mask "?d?d?d"
+
+# Combinator: roots x suffixes from profile
+python generator.py --hashcat --hashcat-mode combinator
+
+# Limit output to 50K candidates
+python generator.py --hashcat --hashcat-mode rules --hashcat-limit 50000
+```
+
+All modes are also available from the web dashboard under "Hashcat Engine".
+
 ---
 
 ## Password Generation Pipeline
@@ -375,6 +445,7 @@ Systematically generates variants from base words:
 | Mutations Only | `--mutate` | Fast deterministic variants (instant). |
 | AI + Mutations | `--llm --mutate --rounds 5` | LLM brainstorming + mutations. |
 | Continuous/Live | `--live` | Mutations first, then LLM rounds in a loop (for long-running recovery). |
+| Hashcat | `--hashcat --hashcat-mode rules` | Hashcat-powered candidate generation (rules, mask, combinator, hybrid). |
 
 ### Tier System
 
@@ -570,18 +641,21 @@ v4/
 │   └── build.sh                Linux build script
 ├── cracker.py                  Main cracker engine (CPU/GPU hybrid)
 ├── server.py                   Flask + Flask-SocketIO web dashboard
-├── generator.py                LLM brainstorming + deterministic mutations
+├── generator.py                LLM brainstorming + mutations + hashcat integration
 ├── gpu_engine.py               Python ctypes wrapper for CUDA library
 ├── blockchain.py               Bitcoin address checker (API + Bloom filter modes)
 ├── verify_gpu.py               GPU vs CPU output verification
 ├── config.json.template        Configuration template (safe for git)
+├── profile.example.txt         Profile template (passwords, roots, patterns)
 ├── requirements.txt            Python dependencies
 ├── static/
 │   └── dashboard.html          Terminal-style web dashboard (monospace, dark)
-├── candidates/                 Generated password candidate files
-│   ├── tier1_base.txt          Base words + case variations (tried first)
-│   ├── tier2_mutations.txt     Leet, numbers, symbols, dates
-│   └── tier3_expanded.txt      Two-word combos
+├── hashcat-6.2.6/              Hashcat portable (download separately, not in git)
+├── candidates/                 Generated password candidate files (runtime)
+│   ├── tier1_llm_p1.txt        LLM-generated roots + suffixes
+│   ├── tier1_mutations.txt     Programmatic mutations
+│   ├── tier_hashcat_*.txt      Hashcat-generated candidates
+│   └── tier3_keyboard.txt      Keyboard patterns
 └── state/                      Runtime state (auto-created)
     ├── checkpoint.json         Resume point (tier file + line number)
     ├── status.json             Current speed, passwords checked

@@ -475,6 +475,7 @@ class BitBoxCracker:
             config_path: Path to config.json
             mode: "auto", "gpu", or "cpu"
         """
+        self.config_path = config_path
         with open(config_path, 'r') as f:
             self.config = json.load(f)
 
@@ -803,13 +804,16 @@ class BitBoxCracker:
         # Feed entries
         now = datetime.now().isoformat()
         acct_range = f"0-{max(self.accounts)}" if len(self.accounts) > 1 else str(self.accounts[0])
-        entries = [
-            FeedEntry(timestamp=now, password=pwd,
-                      account_range=acct_range,
-                      gap_limit=self.address_gap_limit,
-                      last_address="", status="miss")
-            for pwd in passwords
-        ]
+        entries = []
+        for pwd in passwords:
+            last_addr = found_result.get("last_address", "") if found_result and found_result["password"] == pwd else ""
+            status = "FOUND" if found_result and found_result["password"] == pwd else "miss"
+            entries.append(FeedEntry(
+                timestamp=now, password=pwd,
+                account_range=acct_range,
+                gap_limit=self.address_gap_limit,
+                last_address=last_addr, status=status
+            ))
         self.feed.append_batch(entries)
         self.total_checked += len(passwords)
 
@@ -819,6 +823,14 @@ class BitBoxCracker:
 
     def run(self) -> int:
         """Main cracking loop. Returns 0 on success/found, 1 on error."""
+        # Reload tiers from config in case generator updated them
+        try:
+            with open(self.config_path, 'r', encoding='utf-8') as f:
+                fresh_config = json.load(f)
+                self.tiers = fresh_config.get("tiers", self.tiers)
+        except Exception:
+            pass  # Use existing tiers if reload fails
+
         resolved_mode = self._resolve_mode()
         batch_size = self.gpu_batch_size if resolved_mode == "gpu" else CPU_BATCH_SIZE
 
@@ -850,9 +862,18 @@ class BitBoxCracker:
         skip_to_file = checkpoint.get("last_file")
         skip_to_line = checkpoint.get("last_line", 0)
 
-        if self.total_checked > 0:
-            logger.info(f"Resuming from checkpoint: {self.total_checked} already checked, "
-                         f"file={skip_to_file}, line={skip_to_line}")
+        if self.total_checked > 0 and skip_to_file:
+            # Verify checkpoint file still exists in current tiers
+            skip_file_name = Path(skip_to_file).name
+            tier_files = [tier.get("file", "") for tier in self.tiers]
+            if skip_file_name not in tier_files:
+                logger.info(f"Checkpoint file '{skip_file_name}' not in current tiers {tier_files}, resetting checkpoint")
+                skip_to_file = None
+                skip_to_line = 0
+                self.total_checked = 0
+            else:
+                logger.info(f"Resuming from checkpoint: {self.total_checked} already checked, "
+                             f"file={skip_to_file}, line={skip_to_line}")
 
         # Start status writer
         self._start_status_writer()
@@ -1022,7 +1043,7 @@ class BitBoxCracker:
         logger.info(f"  Seed:     {result['seed_hex'][:32]}...")
 
         # Save to file
-        found_path = self.state_dir / "FOUND.json"
+        found_path = self.state_dir / "found.json"
         with open(found_path, 'w') as f:
             json.dump(result, f, indent=2)
         logger.info(f"  Saved to: {found_path}")

@@ -1362,9 +1362,8 @@
             <div id="genProgress" style="display:none; margin-top:10px; padding:12px; border:1px solid #333; background:#111;">
                 <div style="color:#00ff00; font-family:'Courier New',monospace; font-size:12px; margin-bottom:8px;">GENERATION PROGRESS</div>
                 <div style="display:flex; gap:20px; flex-wrap:wrap; font-family:'Courier New',monospace; font-size:11px; color:#ccc;">
-                    <span>Mode: <span id="genMode" style="color:#ffcc00;">—</span></span>
-                    <span>Round: <span id="genRound" style="color:#ffcc00;">—</span></span>
-                    <span>Pass: <span id="genPass" style="color:#ffcc00;">—</span></span>
+                    <span>Phase: <span id="genPhase" style="color:#ffcc00;">—</span></span>
+                    <span>Detail: <span id="genDetail" style="color:#ffcc00;">—</span></span>
                     <span>Candidates: <span id="genCandidates" style="color:#00ff00;">0</span></span>
                 </div>
                 <div style="margin-top:8px; height:4px; background:#222; border-radius:2px; overflow:hidden;">
@@ -1439,6 +1438,27 @@
                     </div>
                 </div>
 
+                <div style="margin: 15px 0; padding: 12px; border: 1px solid #333; background: #111;">
+                    <div style="color:#00ff00; font-family:'Courier New',monospace; font-size:12px; margin-bottom:10px;">GENERATION BUILDING BLOCKS <span style="color:#666;">(auto-filled from profile, editable)</span></div>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <div style="flex:2; min-width:200px;">
+                            <label class="form-label">Roots <span style="color:#666; font-weight:normal;">(base words)</span></label>
+                            <textarea class="form-textarea" id="gen-roots" rows="4" placeholder="myword&#10;Myword&#10;MYWORD" style="font-family:'Courier New',monospace; font-size:11px;"></textarea>
+                        </div>
+                        <div style="flex:2; min-width:200px;">
+                            <label class="form-label">Suffixes <span style="color:#666; font-weight:normal;">(appended after root)</span></label>
+                            <textarea class="form-textarea" id="gen-suffixes" rows="4" placeholder="123&#10;!&#10;12345&#10;2018" style="font-family:'Courier New',monospace; font-size:11px;"></textarea>
+                        </div>
+                        <div style="flex:1; min-width:120px;">
+                            <label class="form-label">Prefixes <span style="color:#666; font-weight:normal;">(prepended)</span></label>
+                            <textarea class="form-textarea" id="gen-prefixes" rows="4" placeholder="123&#10;2018" style="font-family:'Courier New',monospace; font-size:11px;"></textarea>
+                        </div>
+                    </div>
+                    <div style="color:#666; font-family:'Courier New',monospace; font-size:10px; margin-top:6px;">
+                        Result: prefix + root + suffix → e.g. Driska123! &nbsp; Built-in suffixes are always included.
+                    </div>
+                </div>
+
                 <div class="mode-selector">
                     <div class="mode-card" onclick="selectMode('mutate', event)">
                         <span class="mode-title">Mutations Only</span>
@@ -1446,11 +1466,43 @@
                     </div>
                     <div class="mode-card selected" onclick="selectMode('ai-mutate', event)">
                         <span class="mode-title">AI + Mutations</span>
-                        <span class="mode-desc">AI brainstorms creative passwords, then mutation engine expands them. Best coverage.</span>
+                        <span class="mode-desc">3-phase: AI extracts root words → chained mutations (case+number+symbol) → AI creative passwords. Best coverage.</span>
                     </div>
                     <div class="mode-card" onclick="selectMode('live', event)">
                         <span class="mode-title">Continuous (Live)</span>
                         <span class="mode-desc">Mutations first, then AI keeps generating in a loop until stopped.</span>
+                    </div>
+                    <div class="mode-card" onclick="selectMode('hashcat', event)">
+                        <span class="mode-title">Hashcat Engine</span>
+                        <span class="mode-desc">Use hashcat's rule engine, masks, and combinators for candidate generation. Requires hashcat installed.</span>
+                    </div>
+                </div>
+                <div id="hashcat-options" style="display:none; margin:10px 0; padding:12px; border:1px solid #333; background:#111;">
+                    <div style="color:#00ff00; font-family:'Courier New',monospace; font-size:12px; margin-bottom:10px;">
+                        HASHCAT OPTIONS <span id="hc-status" style="color:#666;"></span>
+                    </div>
+                    <div style="margin-bottom:10px;">
+                        <label class="form-label">Attack Type</label>
+                        <select id="hc-attack-type" onchange="toggleHashcatSections()" style="background:#0d0d0d; color:#00ff00; border:1px solid #333; padding:5px; width:100%; font-family:'Courier New',monospace;">
+                            <option value="rules">Rule-Based (wordlist + rules)</option>
+                            <option value="combinator">Combinator (root + suffix)</option>
+                            <option value="hybrid">Hybrid (wordlist + mask append)</option>
+                            <option value="mask">Mask (pattern brute-force)</option>
+                        </select>
+                    </div>
+                    <div id="hc-rules-section">
+                        <label class="form-label">Rule Files</label>
+                        <div id="hc-rules-list" style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:5px; max-height:100px; overflow-y:auto;"></div>
+                        <div style="color:#666; font-size:10px;">best64.rule = fast + good coverage. dive.rule = comprehensive but slow.</div>
+                    </div>
+                    <div id="hc-mask-section" style="display:none;">
+                        <label class="form-label">Mask Pattern</label>
+                        <input type="text" id="hc-mask" value="" placeholder="?u?l?l?l?l?l?d?d?d" style="width:100%; background:#0d0d0d; color:#00ff00; border:1px solid #333; padding:5px; font-family:'Courier New',monospace;">
+                        <div style="color:#666; font-size:10px; margin-top:3px;">?l=lowercase ?u=uppercase ?d=digit ?s=special ?a=all</div>
+                    </div>
+                    <div style="margin-top:8px;">
+                        <label class="form-label">Candidate Limit</label>
+                        <input type="number" id="hc-limit" value="10000000" style="width:150px; background:#0d0d0d; color:#00ff00; border:1px solid #333; padding:5px; font-family:'Courier New',monospace;">
                     </div>
                 </div>
 
@@ -2065,12 +2117,60 @@
                         document.getElementById('hobbies').value = (data.sections.hobbies || []).join('\n');
                         document.getElementById('pets').value = (data.sections.pets || []).join('\n');
                         document.getElementById('other').value = (data.sections.other || []).join('\n');
+                        // Auto-populate building blocks
+                        autoPopulateBuildingBlocks(data.sections);
                     }
                     if (data.raw) {
                         document.getElementById('raw-text').value = data.raw;
                     }
                 })
                 .catch(e => console.error('Failed to load profile:', e));
+        }
+
+        function autoPopulateBuildingBlocks(sections) {
+            // Build roots from priority_roots + names + cities + brands + pets + hobbies (with case variants)
+            const rootSources = ['priority_roots', 'names', 'cities', 'brands', 'pets', 'hobbies'];
+            const rootSet = new Set();
+            for (const key of rootSources) {
+                for (const w of (sections[key] || [])) {
+                    if (w.trim().length >= 3 && !w.includes(' ')) {
+                        const low = w.trim().toLowerCase();
+                        const cap = low.charAt(0).toUpperCase() + low.slice(1);
+                        rootSet.add(low);
+                        rootSet.add(cap);
+                        if (low.length > 1) rootSet.add(low.toUpperCase());
+                    }
+                }
+            }
+
+            // Learn suffixes from known passwords by decomposing
+            const suffixSet = new Set();
+            const rootsLower = new Set([...rootSet].map(r => r.toLowerCase()));
+            for (const pwd of (sections.passwords || [])) {
+                const pwdLow = pwd.toLowerCase();
+                for (const rw of [...rootsLower].sort((a,b) => b.length - a.length)) {
+                    if (pwdLow.startsWith(rw)) {
+                        const suffix = pwd.slice(rw.length);
+                        if (suffix) suffixSet.add(suffix);
+                        break;
+                    }
+                }
+            }
+            // Add items from [other] that look like numbers/symbols
+            for (const item of (sections.other || [])) {
+                const t = item.trim();
+                if (t && /^[0-9!@#$%^&*]+$/.test(t)) suffixSet.add(t);
+            }
+
+            // Only set if currently empty (don't overwrite user edits)
+            const rootsEl = document.getElementById('gen-roots');
+            const suffixEl = document.getElementById('gen-suffixes');
+            if (!rootsEl.value.trim()) {
+                rootsEl.value = [...rootSet].sort().join('\n');
+            }
+            if (!suffixEl.value.trim() && suffixSet.size > 0) {
+                suffixEl.value = [...suffixSet].sort((a,b) => a.length - b.length).join('\n');
+            }
         }
 
         // Save profile to server
@@ -2113,8 +2213,9 @@
                     if (data.status === 'ok') {
                         messageEl.className = 'profile-message show success';
                         messageEl.textContent = 'Profile saved! (' + data.word_count + ' unique words)';
-                        // Reload patterns after save
+                        // Reload patterns and auto-populate building blocks
                         setTimeout(() => loadPatterns(), 500);
+                        if (payload.sections) autoPopulateBuildingBlocks(payload.sections);
                     } else {
                         messageEl.className = 'profile-message show error';
                         messageEl.textContent = 'Error: ' + (data.error || 'Unknown error');
@@ -2175,11 +2276,61 @@
 
         function selectMode(mode, e) {
             selectedMode = mode;
-            // Update UI
             document.querySelectorAll('.mode-card').forEach(card => {
                 card.classList.remove('selected');
             });
             e.target.closest('.mode-card').classList.add('selected');
+            // Toggle hashcat panel
+            const hcPanel = document.getElementById('hashcat-options');
+            if (hcPanel) {
+                hcPanel.style.display = (mode === 'hashcat') ? 'block' : 'none';
+                if (mode === 'hashcat') detectHashcat();
+            }
+        }
+
+        function detectHashcat() {
+            const statusEl = document.getElementById('hc-status');
+            statusEl.textContent = 'detecting...';
+            fetch('/api/hashcat/detect')
+                .then(r => r.json())
+                .then(data => {
+                    if (data.installed) {
+                        statusEl.textContent = 'v' + data.version;
+                        statusEl.style.color = '#00ff00';
+                        // Populate rule files
+                        const list = document.getElementById('hc-rules-list');
+                        list.innerHTML = '';
+                        (data.rules || []).forEach(rule => {
+                            const label = document.createElement('label');
+                            label.style.cssText = 'color:#ccc; cursor:pointer; font-size:11px; display:flex; align-items:center; gap:3px; padding:2px 6px; border:1px solid #333; border-radius:3px;';
+                            const cb = document.createElement('input');
+                            cb.type = 'checkbox';
+                            cb.className = 'hc-rule-cb';
+                            cb.value = rule;
+                            cb.style.accentColor = '#00ff00';
+                            if (rule === 'best64.rule') cb.checked = true;
+                            label.appendChild(cb);
+                            label.appendChild(document.createTextNode(rule));
+                            list.appendChild(label);
+                        });
+                        if (data.rules.length === 0) {
+                            list.innerHTML = '<span style="color:#ff6600;">No rule files found. Place .rule files in hashcat/rules/ directory.</span>';
+                        }
+                    } else {
+                        statusEl.textContent = 'NOT INSTALLED';
+                        statusEl.style.color = '#ff3333';
+                    }
+                })
+                .catch(e => {
+                    statusEl.textContent = 'detection failed';
+                    statusEl.style.color = '#ff3333';
+                });
+        }
+
+        function toggleHashcatSections() {
+            const mode = document.getElementById('hc-attack-type').value;
+            document.getElementById('hc-rules-section').style.display = (mode === 'rules') ? 'block' : 'none';
+            document.getElementById('hc-mask-section').style.display = (['mask', 'hybrid'].includes(mode)) ? 'block' : 'none';
         }
 
         function startGenerator() {
@@ -2189,13 +2340,32 @@
             const promptRadio = document.querySelector('input[name="promptMode"]:checked');
             const promptMode = promptRadio ? promptRadio.value : 'direct';
 
+            // Collect user-edited building blocks
+            const customRoots = document.getElementById('gen-roots').value.split('\n').filter(l => l.trim());
+            const customSuffixes = document.getElementById('gen-suffixes').value.split('\n').filter(l => l.trim());
+            const customPrefixes = document.getElementById('gen-prefixes').value.split('\n').filter(l => l.trim());
+
+            // Collect hashcat params if applicable
+            let hashcatParams = {};
+            if (selectedMode === 'hashcat') {
+                hashcatParams = {
+                    hashcat_mode: document.getElementById('hc-attack-type').value,
+                    hashcat_rules: Array.from(document.querySelectorAll('.hc-rule-cb:checked')).map(cb => cb.value),
+                    hashcat_mask: document.getElementById('hc-mask') ? document.getElementById('hc-mask').value : '',
+                    hashcat_limit: parseInt(document.getElementById('hc-limit').value) || 10000000,
+                };
+            }
+
             btn.disabled = true;
             btn.textContent = '▶ STARTING...';
 
             fetch('/api/generate', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ mode: selectedMode, rounds: rounds, prompt_mode: promptMode })
+                body: JSON.stringify(Object.assign({
+                    mode: selectedMode, rounds: rounds, prompt_mode: promptMode,
+                    custom_roots: customRoots, custom_suffixes: customSuffixes, custom_prefixes: customPrefixes
+                }, hashcatParams))
             })
                 .then(r => r.json())
                 .then(data => {
@@ -2382,26 +2552,50 @@
                     progressDiv.style.display = 'block';
                     const p = gs.progress;
 
-                    document.getElementById('genMode').textContent = gs.mode || '—';
-                    document.getElementById('genRound').textContent = p.current_round + ' / ' + p.total_rounds;
-                    document.getElementById('genPass').textContent = p.current_pass + ' / ' + p.total_passes;
+                    // Phase-based progress
+                    const phaseNames = {llm: '1/2 LLM', mutations: '2/2 Mutations', roots: '1/3 Roots', llm_creative: '3/3 LLM Creative', rules: 'Hashcat Rules', mask: 'Hashcat Mask', combinator: 'Hashcat Combinator', hybrid: 'Hashcat Hybrid'};
+                    const phaseName = phaseNames[p.phase] || (p.phase || gs.mode || '—');
+                    document.getElementById('genPhase').textContent = phaseName;
+                    document.getElementById('genDetail').textContent = p.detail || '—';
                     document.getElementById('genCandidates').textContent = (p.candidates_so_far || 0).toLocaleString();
 
-                    // Calculate overall progress: (completed_rounds * passes + current_pass) / (total_rounds * passes)
-                    const totalSteps = p.total_rounds * p.total_passes;
-                    const completedSteps = ((p.current_round - 1) * p.total_passes) + p.current_pass;
-                    const percent = Math.round((completedSteps / totalSteps) * 100);
+                    // Calculate progress percentage
+                    let percent = 0;
+                    if (p.total_llm_calls && p.llm_call != null) {
+                        // LLM phase: progress based on call number
+                        const phaseWeight = p.total_phases ? (100 / p.total_phases) : 100;
+                        percent = Math.round((p.llm_call / p.total_llm_calls) * phaseWeight);
+                    } else if (p.total_phases) {
+                        const phaseWeight = 100 / p.total_phases;
+                        const completedPhases = (p.phase_num - 1) * phaseWeight;
+                        let subProgress = 50;
+                        if (p.total_rounds && p.total_passes && p.current_round) {
+                            const totalSteps = p.total_rounds * p.total_passes;
+                            const completedSteps = ((p.current_round - 1) * p.total_passes) + (p.current_pass || 0);
+                            subProgress = (completedSteps / totalSteps) * 100;
+                        }
+                        percent = Math.round(completedPhases + (subProgress / 100) * phaseWeight);
+                    } else if (p.total_rounds && p.total_passes) {
+                        const totalSteps = p.total_rounds * p.total_passes;
+                        const completedSteps = ((p.current_round - 1) * p.total_passes) + (p.current_pass || 0);
+                        percent = Math.round((completedSteps / totalSteps) * 100);
+                    }
 
                     document.getElementById('genProgressBar').style.width = percent + '%';
-                    document.getElementById('genProgressPercent').textContent = percent + '% (' + completedSteps + '/' + totalSteps + ' steps)';
+                    document.getElementById('genProgressPercent').textContent = percent + '%';
                 } else if (gs.status === 'completed') {
                     progressDiv.style.display = 'none';
-                    // Show completion notification (check if not duplicate)
                     if (gs.timestamp !== lastNotificationTime) {
                         lastNotificationTime = gs.timestamp;
                         const stats = gs.stats || {};
                         const total = stats.total || stats.mutations || stats.llm_candidates || 0;
-                        showNotification('Generation complete (' + (gs.mode || '') + '): ' + total.toLocaleString() + ' passwords generated', 'success', 0);
+                        const parts = [];
+                        if (stats.roots) parts.push(stats.roots + ' roots');
+                        if (stats.suffixes) parts.push(stats.suffixes + ' suffixes');
+                        if (stats.mutations) parts.push(stats.mutations.toLocaleString() + ' mutations');
+                        if (stats.llm_creative) parts.push(stats.llm_creative.toLocaleString() + ' LLM');
+                        const detail = parts.length ? ' (' + parts.join(' + ') + ')' : '';
+                        showNotification('Generation complete: ' + total.toLocaleString() + ' passwords' + detail, 'success', 0);
                     }
                 } else if (gs.status === 'failed') {
                     progressDiv.style.display = 'none';

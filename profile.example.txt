@@ -1,0 +1,13 @@
+[passwords]
+mypassword123
+MyPassword!
+mypass2020
+
+[priority_roots]
+mypassword
+MyPassword
+
+[other]
+123
+!
+2020

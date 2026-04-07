@@ -143,7 +143,7 @@ class ProcessManager:
                 logger.error(f"Error stopping cracker: {e}")
                 return False
 
-    def start_generator(self, mode: str, rounds: int, prompt_mode: str = "direct"):
+    def start_generator(self, mode: str, rounds: int, prompt_mode: str = "direct", **kwargs):
         with self.lock:
             if self.generator_proc and self.generator_proc.poll() is None:
                 logger.warning("Generator already running")
@@ -165,6 +165,19 @@ class ProcessManager:
                     cmd = [sys.executable, "-u", "generator.py", "--ai-mutate",
                            f"--rounds={rounds}", f"--prompt-mode={prompt_mode}",
                            f"--config={self.config_path}"]
+                elif mode == "hashcat":
+                    cmd = [sys.executable, "-u", "generator.py", "--hashcat",
+                           f"--config={self.config_path}"]
+                    hc_mode = kwargs.get("hashcat_mode", "rules")
+                    cmd.append(f"--hashcat-mode={hc_mode}")
+                    hc_rules = kwargs.get("hashcat_rules", "")
+                    if hc_rules:
+                        cmd.append(f"--hashcat-rules={hc_rules}")
+                    hc_mask = kwargs.get("hashcat_mask", "")
+                    if hc_mask:
+                        cmd.append(f"--hashcat-mask={hc_mask}")
+                    hc_limit = kwargs.get("hashcat_limit", 10000000)
+                    cmd.append(f"--hashcat-limit={hc_limit}")
                 else:
                     cmd = [sys.executable, "-u", "generator.py", "--llm", "--mutate",
                            f"--rounds={rounds}", f"--prompt-mode={prompt_mode}",
@@ -682,11 +695,60 @@ class BitBoxServer:
             prompt_mode = data.get("prompt_mode", "direct")
             if prompt_mode not in ["direct", "abstract"]:
                 prompt_mode = "direct"
-            if mode not in ["llm", "mutate", "live", "ai-mutate"]:
+            if mode not in ["llm", "mutate", "live", "ai-mutate", "hashcat"]:
                 return jsonify({"error": "Invalid mode"}), 400
-            if self.process_manager.start_generator(mode, rounds, prompt_mode):
+
+            # Save custom building blocks if provided
+            custom_roots = data.get("custom_roots", [])
+            custom_suffixes = data.get("custom_suffixes", [])
+            custom_prefixes = data.get("custom_prefixes", [])
+            if custom_roots or custom_suffixes or custom_prefixes:
+                import json as _json
+                blocks_path = Path(self.config.get("state_dir", "state")) / "custom_blocks.json"
+                try:
+                    with open(blocks_path, 'w', encoding='utf-8') as f:
+                        _json.dump({
+                            "roots": custom_roots,
+                            "suffixes": custom_suffixes,
+                            "prefixes": custom_prefixes,
+                        }, f)
+                    logger.info(f"Saved custom blocks: {len(custom_roots)} roots, {len(custom_suffixes)} suffixes, {len(custom_prefixes)} prefixes")
+                except Exception as e:
+                    logger.error(f"Failed to save custom blocks: {e}")
+
+            hashcat_kwargs = {}
+            if mode == "hashcat":
+                hashcat_kwargs = {
+                    "hashcat_mode": data.get("hashcat_mode", "rules"),
+                    "hashcat_rules": ",".join(data.get("hashcat_rules", [])),
+                    "hashcat_mask": data.get("hashcat_mask", ""),
+                    "hashcat_limit": data.get("hashcat_limit", 10000000),
+                }
+            if self.process_manager.start_generator(mode, rounds, prompt_mode, **hashcat_kwargs):
                 self._send_telegram_message("Password generator started")
-            return jsonify({"status": "generator_started"})
+                return jsonify({"status": "generator_started"})
+            else:
+                return jsonify({"error": "Generator already running or failed to start"}), 409
+
+        # ── Hashcat Detection ────────────────────────────────────────
+
+        @self.app.route("/api/hashcat/detect", methods=["GET"])
+        def detect_hashcat():
+            hc_path_raw = self.config.get("hashcat", {}).get("path", "hashcat")
+            hc_path = str(Path(hc_path_raw).resolve())
+            hc_dir = str(Path(hc_path).parent)
+            try:
+                result = subprocess.run([hc_path, "--version"], capture_output=True, text=True, timeout=10, cwd=hc_dir)
+                version = result.stdout.strip()
+                # Find rule files
+                rules = []
+                for rules_dir in [Path(hc_dir) / "rules"]:
+                    if rules_dir.exists():
+                        rules = sorted([f.name for f in rules_dir.glob("*.rule")])
+                        break
+                return jsonify({"installed": True, "version": version, "rules": rules})
+            except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+                return jsonify({"installed": False, "version": None, "rules": []})
 
         # ── Derivations ──────────────────────────────────────────────
 
