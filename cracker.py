@@ -383,7 +383,7 @@ def _cpu_worker_check_batch(batch):
                                         "password": password,
                                         "address": address,
                                         "seed_hex": seed.hex(),
-                                        "backup_file": str(cracker.backup_files[backup_idx]),
+                                        "backup_file": str(cracker.backup_files[backup_idx]) if backup_idx < len(cracker.backup_files) else f"backup_{backup_idx}",
                                         "derivation_standard": standard,
                                         "account": account, "chain": chain,
                                         "address_index": index,
@@ -836,6 +836,14 @@ class BitBoxCracker:
         if self.tiers:
             logger.info(f"Tiers: {[t.get('name', '?') for t in self.tiers]}")
 
+        # Telegram: notify cracker started
+        self._telegram_notify(
+            f"▶️ BitBox01 Recovery started\n"
+            f"Mode: {resolved_mode.upper()}\n"
+            f"Target: {self.target_address}\n"
+            f"Backups: {len(self.backups)}"
+        )
+
         # Load checkpoint
         checkpoint = self.state.load_checkpoint()
         self.total_checked = checkpoint.get("total_checked", 0)
@@ -993,9 +1001,14 @@ class BitBoxCracker:
             return 0
         elif not self.running:
             logger.info(f"Stopped. Checked {self.total_checked} passwords. State saved.")
+            self._telegram_notify(f"⏹️ BitBox01 Recovery stopped\nChecked: {self.total_checked} passwords")
             return 0
         else:
             logger.info(f"All tiers exhausted. Checked {self.total_checked} passwords. Not found.")
+            self._telegram_notify(
+                f"❌ All candidates exhausted — password not found\n"
+                f"Checked: {self.total_checked} passwords"
+            )
             return 1
 
     def _handle_found(self, result: Dict):
@@ -1018,11 +1031,14 @@ class BitBoxCracker:
         self._send_telegram(result)
 
     def _send_telegram(self, result: Dict):
-        """Send Telegram notification."""
+        """Send Telegram notification when password is found."""
         notif = self.config.get("notifications", {}).get("telegram", {})
-        token = notif.get("bot_token") or self.config.get("telegram_bot_token")
-        chat_id = notif.get("chat_id") or self.config.get("telegram_chat_id")
+        if not notif.get("enabled"):
+            return
+        token = notif.get("bot_token", "")
+        chat_id = notif.get("chat_id", "")
         if not token or not chat_id:
+            logger.warning("Telegram enabled but bot_token/chat_id missing in config")
             return
 
         try:
@@ -1030,8 +1046,10 @@ class BitBoxCracker:
             msg = (
                 f"🔓 PASSWORD FOUND!\n\n"
                 f"Password: {result['password']}\n"
-                f"Address: {result['address']}\n"
-                f"Path: {result['derivation_path']}\n"
+                f"Address:  {result['address']}\n"
+                f"Path:     {result['derivation_path']}\n"
+                f"Standard: {result.get('derivation_standard', '?')}\n"
+                f"Seed:     {result['seed_hex'][:32]}...\n\n"
                 f"Checked: {self.total_checked} passwords"
             )
             url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -1042,6 +1060,25 @@ class BitBoxCracker:
             logger.info("Telegram notification sent!")
         except Exception as e:
             logger.warning(f"Telegram notification failed: {e}")
+
+    def _telegram_notify(self, message: str):
+        """Send a plain text Telegram message (status updates)."""
+        notif = self.config.get("notifications", {}).get("telegram", {})
+        if not notif.get("enabled"):
+            return
+        token = notif.get("bot_token", "")
+        chat_id = notif.get("chat_id", "")
+        if not token or not chat_id:
+            return
+        try:
+            import urllib.request
+            url = f"https://api.telegram.org/bot{token}/sendMessage"
+            data = json.dumps({"chat_id": chat_id, "text": message}).encode()
+            req = urllib.request.Request(url, data=data,
+                                         headers={"Content-Type": "application/json"})
+            urllib.request.urlopen(req, timeout=10)
+        except Exception as e:
+            logger.warning(f"Telegram status message failed: {e}")
 
     # ── Benchmark ──────────────────────────────────────────────────────
 
