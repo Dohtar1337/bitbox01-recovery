@@ -1,0 +1,32 @@
+version: "3.8"
+
+services:
+  bitbox-recovery:
+    build: .
+    container_name: bitbox-recovery
+    ports:
+      - "3010:3010"
+    volumes:
+      # === YOUR DATA (edit paths below) ===
+      - ./config.json:/app/config.json:ro
+      - ./passwords.csv:/app/passwords.csv:ro
+      - ./personal_info.txt:/app/personal_info.txt:ro
+
+      # === PERSISTENT STATE (survives container restarts) ===
+      - ./state:/app/state
+      - ./candidates:/app/candidates
+    environment:
+      - PYTHONUNBUFFERED=1
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          # Adjust to your CPU: 60% of cores
+          # Ryzen 5900X = 12 cores → 7.0
+          # Or leave commented out to let config.json control it
+          cpus: "7.0"
+          memory: 4G
+    # Allow the container to use host network for local LLM access
+    # Uncomment if your LLM is on the same machine (192.168.x.x or localhost)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"

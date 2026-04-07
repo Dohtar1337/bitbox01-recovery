@@ -1,0 +1,41 @@
+# ===========================================
+# PERSONAL INFO FOR AI PASSWORD GENERATION
+# ===========================================
+# The AI uses this data to brainstorm password
+# candidates you might have used. The more you
+# provide, the smarter the guesses.
+#
+# Lines starting with # are ignored.
+# Leave sections empty if you have nothing.
+# Delete the placeholder examples and add your own.
+# ===========================================
+
+# --- Your name and family names ---
+# firstname
+# familyname
+# petname
+
+# --- Important dates (any format) ---
+# 01.01.2000
+# 25.12.1990
+
+# --- Favorite brands, games, shows, teams ---
+# brand1
+# brand2
+
+# --- Old usernames, gamer tags, handles ---
+# username1
+
+# --- Phone numbers, zip codes, addresses ---
+# 1234567
+# cityname
+
+# --- Random strings you've used as passwords ---
+# abc123xyz
+
+# --- Keyboard patterns you tend to use ---
+# qwerty
+
+# --- Any other words from the era you set up the wallet ---
+# word1
+# word2
